@@ -15,7 +15,7 @@ const SAFE_REQUEST_ID = /^[A-Za-z0-9._~-]{1,200}$/;
 //
 // The property name is deliberately obscure: it is stashed on the raw request
 // object, which is shared with every other middleware in the process.
-const RESOLVED_REQUEST_ID = Symbol.for('nestjs-api.resolvedRequestId');
+const RESOLVED_REQUEST_ID = Symbol.for('nestjs-api-starter.resolvedRequestId');
 
 interface RequestWithResolvedId {
   [RESOLVED_REQUEST_ID]?: string;

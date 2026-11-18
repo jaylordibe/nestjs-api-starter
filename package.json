@@ -1,15 +1,15 @@
 {
-  "name": "nestjs-api",
+  "name": "nestjs-api-starter",
   "version": "1.0.0",
   "description": "Production-grade NestJS 12 + Prisma 7 + PostgreSQL + Redis API template. Auth with email verification and refresh-token rotation, DB-backed RBAC + CASL over platform and workspace scopes, Slack-style multi-tenant memberships with invitations and ownership invariants, query-level tenant isolation, soft-delete, audit log, GDPR erase, BullMQ background jobs with a splittable worker, and Swagger docs.",
   "author": "Jay Ibe",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jaylordibe/nestjs-api"
+    "url": "https://github.com/jaylordibe/nestjs-api-starter"
   },
   "bugs": {
-    "url": "https://github.com/jaylordibe/nestjs-api/issues"
+    "url": "https://github.com/jaylordibe/nestjs-api-starter/issues"
   },
   "keywords": [
     "nestjs",

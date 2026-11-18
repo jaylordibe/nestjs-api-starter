@@ -57,7 +57,7 @@ export function startTelemetry(): void {
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
   if (!endpoint) return;
 
-  const serviceName = process.env.SERVICE_NAME ?? 'nestjs-api';
+  const serviceName = process.env.SERVICE_NAME ?? 'nestjs-api-starter';
   const serviceVersion = process.env.GIT_SHA ?? 'unknown';
 
   sdk = new NodeSDK({

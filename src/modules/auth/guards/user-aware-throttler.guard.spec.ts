@@ -21,7 +21,7 @@ import { UserAwareThrottlerGuard } from './user-aware-throttler.guard';
 // IP half keeps the library's IPv6 /64 grouping.
 describe('UserAwareThrottlerGuard', () => {
   const SECRET = 'test-secret';
-  const SERVICE_NAME = 'nestjs-api';
+  const SERVICE_NAME = 'nestjs-api-starter';
 
   const jwtService = new JwtService({});
   const configService = {

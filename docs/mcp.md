@@ -208,7 +208,7 @@ https (or allowed by `MCP_OAUTH_REDIRECT_DOMAINS`).
 ## 10. Claude Code
 
 ```bash
-claude mcp add --transport http nestjs-api https://<api-host>/api/mcp
+claude mcp add --transport http nestjs-api-starter https://<api-host>/api/mcp
 ```
 
 Then run `/mcp` in Claude Code and choose **Authenticate**: the browser opens

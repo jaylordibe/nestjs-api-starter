@@ -225,11 +225,8 @@ test/            e2e specs + setup/ (global DB setup, worker isolation)
 
 ## Consumers
 
-| Consumer | Repository / location | Audience | Owner |
-|---|---|---|---|
-| application-security-framework | `../application-security-framework` (`.github/workflows/reference-apps.yml`, `internal/openapi/openapi.go` `WellKnownPaths`) | Reference-app CI: clones this repo's default branch unpinned and reads the OpenAPI document at `/api/docs/json` | jaylordibe |
-
-A fork must replace these rows with its real consumers before its first
+None in the template. A fork lists its real consumers here, one row each as
+`| Consumer | Repository / location | Audience | Owner |`, before its first
 contract change. A contract change (DTO field, `errorCode`, enum value,
 status, nullability, pagination, event payload) is done only when every
 consumer is updated or recorded as unaffected, with the deploy order stated.

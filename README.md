@@ -1,56 +1,269 @@
+![NestJS API Starter: a foundation for TypeScript APIs, shown beside a stack of three servers](docs/assets/nestjs-api-starter-cover.png)
+
 <div align="center">
 
-# nestjs-api
-
-## Production decisions included.
+# NestJS API Starter
 
 A NestJS API template for systems that will run in production —<br>
 authentication, authorization, tenancy, background work and operations already decided.
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/jaylordibe/nestjs-api/test.yml?branch=main&label=tests&style=flat-square)](https://github.com/jaylordibe/nestjs-api/actions/workflows/test.yml)
-[![Security](https://img.shields.io/github/actions/workflow/status/jaylordibe/nestjs-api/security.yml?branch=main&label=security&style=flat-square)](https://github.com/jaylordibe/nestjs-api/actions/workflows/security.yml)
-[![NestJS](https://img.shields.io/github/package-json/dependency-version/jaylordibe/nestjs-api/@nestjs/core?label=NestJS&style=flat-square&color=57606a)](package.json)
-[![Node](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjaylordibe%2Fnestjs-api%2Fmain%2Fpackage.json&query=%24.engines.node&label=node&style=flat-square&color=57606a)](.nvmrc)
-[![TypeScript](https://img.shields.io/github/package-json/dependency-version/jaylordibe/nestjs-api/dev/typescript?label=TypeScript&style=flat-square&color=57606a)](tsconfig.json)
+[![Tests](https://img.shields.io/github/actions/workflow/status/jaylordibe/nestjs-api-starter/test.yml?branch=main&label=tests&style=flat-square)](https://github.com/jaylordibe/nestjs-api-starter/actions/workflows/test.yml)
+[![Security](https://img.shields.io/github/actions/workflow/status/jaylordibe/nestjs-api-starter/security.yml?branch=main&label=security&style=flat-square)](https://github.com/jaylordibe/nestjs-api-starter/actions/workflows/security.yml)
+[![NestJS](https://img.shields.io/github/package-json/dependency-version/jaylordibe/nestjs-api-starter/@nestjs/core?label=NestJS&style=flat-square&color=57606a)](package.json)
+[![Node](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjaylordibe%2Fnestjs-api-starter%2Fmain%2Fpackage.json&query=%24.engines.node&label=node&style=flat-square&color=57606a)](.nvmrc)
 [![License: MIT](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
-**[Why](#why-nestjs-api)** · **[Guardrails](#enforced-not-just-documented)** ·
-**[Architecture](#architecture)** · **[What's&nbsp;included](#whats-included)** ·
-**[Quick&nbsp;start](#quick-start)** · **[Docs](#documentation)**
+**[Quick&nbsp;start](#quick-start)** · **[Features](#features)** · **[Docs](#documentation)** ·
+**[Architecture](#architecture)** · **[Production](#going-to-production)**
 
 </div>
 
----
+## Quick start
 
-## Why nestjs-api
+**Prerequisites:** Node 24 ([`.nvmrc`](.nvmrc)), Yarn 1.22, and Docker with Compose.
 
-Most NestJS starters help you start an application. This one is for starting a
-production system.
+Create your own repository with
+[**Use this template**](https://github.com/jaylordibe/nestjs-api-starter/generate),
+or clone this one:
 
-`nest new` gives you a process that answers HTTP. It leaves open everything
-that decides whether that process is safe to run: how a session ends and what
-happens when a stolen refresh token is replayed, whose rows a query may return,
-what holds when two requests race for the last owner seat, where recurring work
-runs when there are four replicas, which configuration is too dangerous to boot
-with, and how a deploy is ordered.
+```bash
+git clone https://github.com/jaylordibe/nestjs-api-starter.git my-api && cd my-api
+yarn install --frozen-lockfile
 
-nestjs-api answers those questions up front, keeps the reasoning next to the
-code, and — where a machine can check an answer — has a machine check it. The
-stack itself (NestJS, Prisma, PostgreSQL, Redis, BullMQ) is the easy part; the
-value is in the decisions around it.
+# Environment: the defaults match docker-compose; only JWT_SECRET must be set
+cp .env.example .env
+sed -i.bak "s|^JWT_SECRET=.*|JWT_SECRET=\"$(openssl rand -hex 48)\"|" .env && rm .env.bak
 
-**A good fit for**
+# PostgreSQL, Redis and S3-compatible storage (RustFS) on host ports 5433 / 6378 / 9000,
+# and the Mailpit email inbox (SMTP 1025, inbox 8025)
+docker compose up -d
 
-- SaaS and multi-tenant products, where one tenant must never read another's data
-- APIs with real authorization requirements — staff roles, tenant roles, support access
-- Systems with background work: email, retention sweeps, scheduled jobs
-- Teams that want one reviewed baseline for every new service
+# Schema, then the RBAC catalog. The API refuses to boot until the catalog is in the database
+yarn prisma:generate
+yarn prisma:deploy      # applies the committed migrations
+yarn prisma:seed        # projects the catalog and creates the SEED_* admin and user
 
-**Probably more than you need for**
+yarn start:dev
+```
 
-- Prototypes and throwaway demos
-- Small single-purpose services, or CRUD APIs with no tenancy and one kind of user
-- Anything plain `nest new` already covers — this template has real moving parts to own
+Confirm it is up. Readiness checks the database and the queue connection:
+
+```bash
+curl http://localhost:3000/api/health/readiness
+# {"status":"ok", ...}
+```
+
+The Swagger UI is at [localhost:3000/api/docs](http://localhost:3000/api/docs).
+Every email the API sends locally lands in Mailpit at
+[localhost:8025](http://localhost:8025). Running in containers or on a cloud
+platform instead? See the [deployment contract](docs/deployment/README.md).
+
+<details>
+<summary><b>Local email, tests, day-to-day commands and troubleshooting</b></summary>
+
+**Local email.** `.env.example` sets `EMAIL_PROVIDER="smtp"` against Mailpit,
+so verification links, one-time codes, password resets and invitations all land
+in its inbox. Scripts and automated QA can read it through its HTTP API:
+`GET http://localhost:8025/api/v1/messages` lists messages and
+`GET http://localhost:8025/api/v1/message/<ID>` returns one with its text and
+HTML body. Set `EMAIL_PROVIDER="stub"` to log emails to the console instead.
+The e2e stack does not run Mailpit; the suite refuses every provider but the stub.
+
+**Bot check.** Leave `TURNSTILE_WEB_SECRET` and `TURNSTILE_MOBILE_SECRET` unset
+locally and the Turnstile check is off. Staging and production refuse to boot
+without both.
+
+**Tests:**
+
+```bash
+yarn test         # unit tests
+yarn test:e2e     # e2e: starts its own isolated stack on 5434 / 6380 / 9002 (.env.test)
+```
+
+**Each workday.** Containers stop when your machine restarts:
+
+```bash
+docker compose up -d      # idempotent
+yarn start:dev
+```
+
+`docker compose down` stops the containers and keeps the data;
+`docker compose down -v` also deletes the volumes.
+
+**After pulling changes:**
+
+```bash
+yarn install --frozen-lockfile   # package.json changed
+yarn prisma:generate             # prisma/schema.prisma changed
+yarn prisma:deploy               # new migrations
+yarn rbac:sync                   # permission catalog changed
+```
+
+**Troubleshooting**
+
+- **Port already in use (5433 / 6378 / 9000)**: something else is bound to it; `lsof -i :5433` finds it.
+- **`JWT_SECRET` boot error**: `.env.example` leaves it blank, and validation requires at least 32 characters. Generate one with `openssl rand -hex 48`.
+- **"Authorization catalog does not match the database"**: run `yarn rbac:sync`.
+- **Prisma client out of date**: run `yarn prisma:generate` after schema changes.
+- **Starting over**: run `docker compose down -v`, then `docker compose up -d`, `yarn prisma:deploy` and `yarn prisma:seed`. This deletes your local data.
+
+</details>
+
+<details>
+<summary><b>All commands</b></summary>
+
+| Command | What it does |
+|---|---|
+| `yarn start:dev` | API and worker in one process, in watch mode |
+| `yarn start:worker:dev` | The queue worker alone, in watch mode (needs `QUEUE_WORKER_ENABLED=true`) |
+| `yarn build` | Compile and type-check into `dist/` |
+| `yarn start:prod` / `yarn start:worker` | Run the compiled API / worker |
+| `yarn lint` / `yarn lint:fix` | ESLint over `src`, `test`, `scripts` and `prisma`. `lint` is the gate and never rewrites files; `lint:fix` does |
+| `yarn test` / `yarn test:cov` | Unit tests, optionally with coverage |
+| `yarn test:e2e` | e2e tests against the isolated test stack, which it starts itself |
+| `yarn stack:up` / `yarn stack:down` | Start / stop both the dev and the test stacks |
+| `yarn prisma:generate` | Regenerate the Prisma client after schema edits |
+| `yarn prisma:migrate` | Create and apply a migration in development (interactive) |
+| `yarn prisma:deploy` | Apply pending migrations non-interactively, as a deploy does |
+| `yarn prisma:seed` | Project the RBAC catalog and upsert the `SEED_*` admin and user |
+| `yarn prisma:reset` | Drop, re-migrate and reseed the development database |
+| `yarn prisma:studio` | Database browser |
+| `yarn rbac:sync` / `yarn rbac:check` | Project the permission catalog into the database / exit 1 on drift |
+
+</details>
+
+## Features
+
+Most NestJS starters help you start an application; this one is for starting a
+production system. `nest new` leaves open everything that decides whether a
+process is safe to run: what happens when a stolen refresh token is replayed,
+whose rows a query may return, what holds when two requests race for the last
+owner seat, where recurring work runs on four replicas, and which configuration
+is too dangerous to boot with. This template answers those up front, keeps the
+reasoning next to the code, and has a machine check the answer wherever one can.
+
+### Identity and sessions
+
+- Email-verified registration. Password sign-in is throttled per identifier and address (5/min) and per address across identifiers (30/min), with no account lockout; an unknown email costs the same bcrypt work as a wrong password.
+- Access JWTs (15 minutes by default) carry only `{ sub, jti }` and are bound to the service by `iss` / `aud`. A password change invalidates every outstanding token.
+- **Refresh-token rotation with reuse detection** ([RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)): re-presenting a consumed token revokes its whole family, including when the replay is concurrent.
+- Per-device logout (Redis blocklist) and logout everywhere. Password reset uses a single-use, hashed, 60-minute link and ends every session.
+- Passwords of 8 characters to 72 bytes with a letter and a digit, hashed with bcrypt at cost 12. GDPR data export and erase (PII anonymised, account soft-deleted).
+
+### Authorization and tenancy
+
+- DB-backed RBAC with CASL over two scopes: **platform** (staff) and **workspace** (tenant).
+- Every handler declares exactly one of `@Public()`, `@AuthenticatedOnly()` or `@RequirePermission()`, or the application refuses to boot.
+- Slack-style tenancy: one account, many workspaces, exactly one role in each. Memberships have a lifecycle (`active ⇄ suspended → left`); a pending invite is a single-use, hashed invitation, never a placeholder member.
+- Rank-guarded role assignment, so nobody grants a role above their own. Ownership transfer never leaves a workspace without an owner.
+- An audit log of every privileged action, filterable and searchable for incident review.
+
+### Data
+
+- Prisma 7 over `@prisma/adapter-pg`, with an explicit connection pool (`DATABASE_POOL_MAX`) sized against the database's connection limit.
+- Audit columns (`createdBy` / `updatedBy` / `deletedBy`) on every resource. Soft delete is a Prisma client extension on top-level reads — a convenience, explicitly not a security boundary.
+- Bounded pagination everywhere: `perPage` is clamped to 100 and there is no unpaginated "get all".
+- Database errors mapped once (`P2002` → 409, `P2003` → 400, `P2025` → 404) behind a stable `errorCode` contract clients program against.
+
+### Background work
+
+- BullMQ is **the** mechanism for immediate, delayed and recurring work: retries and backoff, cancellation, rescheduling, bounded retention, and one logfmt line per lifecycle transition carrying the enqueuing request's id.
+- One registry each for queues, jobs and schedules. A job with no handler, or a queue with no processor, fails the boot; a schedule the code no longer declares is removed when the worker starts.
+- Recurring work uses **BullMQ job schedulers stored in Redis**, not an in-process cron, so a horizontally scaled deployment produces exactly one job per tick and a restart never skips one silently.
+
+### Files, email and SMS
+
+- `POST /files` uploads one file with content checks and image re-encoding; resources attach it by id inside their own transaction ([file uploads](docs/file-uploads.md)).
+- Storage adapters for `s3`, `gcs` and `azure`, each SDK loaded only when selected, and **none accepts a long-lived cloud credential**. A `stub` default means a fresh clone needs no cloud account.
+- Email through Resend, Mailgun or local SMTP (Mailpit); SMS through Twilio. Every email or SMS send is budgeted per destination.
+
+### Observability
+
+- Structured pino logs (JSON in production) with `X-Request-Id` propagation and redaction of credentials in headers and query strings.
+- OpenTelemetry traces and metrics over vendor-neutral OTLP; scrape them at the Collector, there is no `/metrics` endpoint.
+- Health endpoints for liveness, readiness (database and queue), the worker heartbeat and the deployed version. Worker health is deliberately **off** readiness, and a failing check logs the real cause but returns a fixed string (CWE-209).
+
+### Testing and delivery
+
+- e2e suites run in parallel against real PostgreSQL, Redis and S3-compatible storage, with no mocks. Each Jest worker gets its own database and Redis logical DB on a stack that never touches development data.
+- The suite asserts invariants rather than counts: tenant isolation, ownership, token families, races. The request edge it tests (helmet, CORS, prefix, proxy trust, Swagger gate) is the one production serves.
+- Multi-stage Dockerfile: a non-root runtime under `tini` with npm stripped, plus a separate `migrate` target.
+- An opt-in image workflow ([`publish-image.yml`](.github/workflows/publish-image.yml)) that, after the test and security gates pass, builds both images, scans the runtime with Trivy, attests provenance and pushes to GHCR. It holds no server credential and deploys nothing.
+- Swagger UI at `/api/docs`, generated from DTOs; always off in production. An MCP endpoint at `/api/mcp` with OAuth sign-in ([MCP guide](docs/mcp.md)).
+
+<details>
+<summary><b>API surface</b>: every route, grouped by who may call it</summary>
+
+All routes are under `/api`. Swagger at `/api/docs` is the full specification.
+
+**Public**
+
+The routes that send an email, create an account or check a password require an `X-Turnstile-Token` header (`@RequireTurnstile()`; the Swagger document marks each one). Without it they answer 400 `TURNSTILE_TOKEN_MISSING`; a token Cloudflare refuses answers 400 `TURNSTILE_TOKEN_INVALID` — see [the error contract](src/common/errors/README.md).
+
+- `POST /auth/register` — creates an unverified user and emails a verification link. Returns `{ message }` only, the same for every address: a registered email creates nothing, and its owner is emailed that someone tried. A disposable domain → 400 `EMAIL_DOMAIN_DISALLOWED`.
+- `POST /auth/login` / `POST /auth/refresh` — return `{ accessToken, refreshToken, expiresIn, user }`. Login rejects with `EMAIL_NOT_VERIFIED` if the email is unverified.
+- `GET|POST /auth/verify-email` — consumes a verification link.
+- `POST /auth/resend-verification` — resends the link (always 200, no enumeration).
+- `POST /users/request-password-reset` — emails a reset link to `PASSWORD_RESET_URL?token=…&email=…` (always 200).
+- `POST /users/reset-password` — `{ email, token, newPassword }`; single use, ends every session.
+- `GET /app-versions` (paginated), `GET /app-versions/:id`, `GET /app-versions/latest?platform=mobile&os=ios` — client update checks. `os` names the **release train**: `mobile` and `desktop` ship one independently versioned build per OS, `web` ships one for everyone and omits it.
+- `GET /enums` (all) and `GET /enums/{role-scopes,permission-ownerships,app-platforms,device-types,device-oses}` — client-facing enum catalog.
+- `GET /public/ping` — example of the unauthenticated, throttled `public/` module pattern.
+
+**Authenticated**
+
+- `POST /auth/logout` / `POST /auth/logout-all` — per-token / everywhere revocation.
+- `GET /users/me`, `GET /users/me/export` (GDPR data access), `PATCH /users/me`, `DELETE /users/me` (soft delete).
+- `POST /users/me/gdpr-erase` — PII anonymisation and deletion (requires `currentPassword`).
+- `PATCH /users/me/{username,email,password}` — self-service updates; `PATCH /users/me` also sets the profile picture by the id `POST /files` returned. `email` and `password` end every other session and return a fresh `{ accessToken, refreshToken, expiresIn, user }`; a new email is unverified until its link is followed.
+- `POST /users/me/request-phone-verification` → `PATCH /users/me/verify-phone` — OTP-verify a phone number; `PATCH /users/me/phone` sets one unverified.
+- `GET /users/me/permissions` — the caller's packed CASL rules, for client-side ability sync.
+- `POST|GET|PATCH|DELETE /device-tokens` — your own push tokens (a platform admin manages anyone's).
+- `POST /files` — upload one file (multipart `file` + `purpose`); attach it by the returned id in a JSON request. See [file uploads](docs/file-uploads.md).
+
+**Workspace scope**
+
+- `POST|GET|PATCH|DELETE /workspaces` — any user may create one; the creator becomes its `WORKSPACE_OWNER`.
+- `.../workspaces/:workspaceId/memberships` — the **one** roster. Every role is the same resource distinguished by `roleId`, so there is no parallel tree to keep in step. Rank-guarded: you may never grant a role above your own.
+- `.../memberships/:id/{role,suspend,reactivate,transfer-ownership}` — each a separate permission, because CASL's `manage` wildcard would otherwise let anyone holding "update" also assign roles.
+- `.../workspaces/:workspaceId/invitations` (create, list, `:invitationId/resend`, revoke) and `POST /invitations/accept` — invite an address that may not have an account yet. Single-use hashed token; concurrent redemption yields exactly one membership.
+
+**Platform scope**
+
+- `POST|GET|PATCH|DELETE /users`, `/users/:id`, `/users/:id/password` — full user management.
+- `POST|DELETE /users/:userId/roles` — grant or revoke a platform role.
+- `GET /roles`, `GET /roles/:id`, `GET /permissions` — **read-only**. Roles and permissions are both code-owned; no endpoint creates one.
+- `GET /queues`, `GET|DELETE /queues/:queue/jobs/:jobId`, `POST /queues/:queue/jobs/:jobId/retry` — background-job diagnostics and recovery. Payloads are visible only to `PLATFORM_ENGINEER` (and `PLATFORM_ADMIN`); `PLATFORM_TECHNICAL_SUPPORT` can see that a job failed and retry it without reading the data it carried; app support has no queue access.
+- `POST /users/:id/{revoke-sessions,resend-verification}` — narrow support capabilities, each its own permission, so app support can help an account holder without being able to change their email.
+- `GET /audit-logs`, `GET /audit-logs/:id` — the platform audit trail. Filter by `action` / `actorId` / `targetUserId` / `startCreatedAt` / `endCreatedAt`, or cast a wide net with `?search=`, which matches the action name, either party's email and the `metadata` envelope as text (trigram-indexed). Rows arrive with `actor` / `targetUser` hydrated (id, email, name, current platform roles), batched one query per page, and still resolve for soft-deleted users.
+- `POST|PATCH|DELETE /app-versions` — release signal management.
+
+</details>
+
+**A good fit for** SaaS and multi-tenant products where one tenant must never
+read another's data; APIs with real authorization requirements (staff roles,
+tenant roles, support access); systems with background work; and teams that
+want one reviewed baseline for every new service.
+
+**Probably more than you need for** prototypes, small single-purpose services,
+CRUD APIs with no tenancy and one kind of user, or anything plain `nest new`
+already covers. This template has real moving parts to own.
+
+## Documentation
+
+| Guide | Read it when you want to |
+|---|---|
+| [Deployment contract](docs/deployment/README.md) | Run it on any platform: runtime commands, container, database, Redis, storage, secrets, health and environment |
+| [Deployment overview](docs/README.md) | Publish images, and see what any platform must provide |
+| [Operational readiness](docs/operations.md) | Know which operational controls are enforced and which are only scaffolded |
+| [Authorization contract](src/common/authorization/README.md) | Change RBAC, CASL, tenant isolation, roles, memberships or invitations |
+| [Resource pattern](docs/resource-pattern.md) | Add a new CRUD resource from the skeletons |
+| [Queue infrastructure](src/common/queue/README.md) | Add jobs or schedules, and understand retries, idempotency and the worker |
+| [File uploads](docs/file-uploads.md) | Upload a file and attach it to a resource |
+| [Error contract](src/common/errors/README.md) | Handle the error envelope and the `ErrorCode` catalog in a client |
+| [MCP endpoint](docs/mcp.md) | Use `/api/mcp`, its OAuth sign-in, or add a tool |
+| [`AGENTS.md`](AGENTS.md) | Follow the repository rules, canonical commands and high-risk paths |
+| [Engineering conventions](docs/engineering-conventions.md) | Understand the reasoning behind every rule |
 
 ## Enforced, not just documented
 
@@ -75,7 +288,7 @@ TypeScript  →  ESLint  →  config validation  →  boot-time checks  →  e2e
 Two details matter more than the list. The dependency audit fails on any high
 or critical advisory **except** one with a documented, dated exception in
 [`audit-gate.mjs`](.github/scripts/audit-gate.mjs), and it flags exceptions
-that go stale. So an unfixable finding cannot force a choice between a
+that go stale, so an unfixable finding cannot force a choice between a
 permanently red build and deleting the gate. And the authorization boot checks
 fail closed on purpose: **an authorization hole should be a failed deploy, not
 a 403 nobody notices.**
@@ -131,227 +344,9 @@ uses, so UI checks cannot drift from the backend.
 
 **Cloud-provider neutral.** The application needs an HTTP runtime, PostgreSQL,
 a Redis-compatible backend, object storage, environment-injected secrets,
-stdout logging and HTTP health checks, and nothing vendor-specific. Storage has
-four adapters (`stub`, `s3`, `gcs`, `azure`), each SDK loaded only when
-selected, and **none accepts a long-lived cloud credential**. The
+stdout logging and HTTP health checks, and nothing vendor-specific. The
 [deployment contract](docs/deployment/README.md) maps all of this onto AWS,
 Google Cloud, Azure, Kubernetes, or Docker Compose on a single VM.
-
-## What's included
-
-### Identity and sessions
-
-- Email-verified registration. Login is throttled per identifier + IP (5/min) with no account lockout, and an unknown email costs the same bcrypt work as a wrong password.
-- Access JWTs (15 minutes by default) carry only `{ sub, jti }` and are bound to the service by `iss` / `aud`. A password change invalidates every outstanding token.
-- **Refresh-token rotation with reuse detection** ([RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)). Re-presenting a consumed token revokes its whole family — including when the replay is concurrent rather than sequential, which is the case a serial test cannot reach.
-- Per-device logout (Redis blocklist) and logout everywhere. Password reset uses a single-use, hashed, 60-minute link and ends every session.
-- Passwords of 8–72 characters with a letter and a digit, hashed with bcrypt at cost 12.
-- GDPR data export and erase (PII anonymised, account soft-deleted).
-
-### Authorization and tenancy
-
-- DB-backed RBAC with CASL over two scopes: **platform** (staff) and **workspace** (tenant).
-- Every handler declares exactly one of `@Public()`, `@AuthenticatedOnly()` or `@RequirePermission()`, or the application refuses to boot.
-- Slack-style tenancy: one account, many workspaces, exactly one role in each. Memberships have a lifecycle (`active ⇄ suspended → left`). A pending invite is a separate single-use, hashed invitation, never a placeholder member.
-- Role assignment is rank-guarded, so nobody can grant a role above their own. Ownership transfer never leaves a workspace without an owner.
-- An audit log of every privileged action, filterable and searchable for incident review.
-
-### Data
-
-- Prisma 7 over `@prisma/adapter-pg`. The connection pool (`DATABASE_POOL_MAX`) is explicit and sized against the database's connection limit.
-- Every resource has audit columns (`createdBy` / `updatedBy` / `deletedBy`). Soft delete is applied by a Prisma client extension to top-level reads — a convenience, explicitly not a security boundary.
-- Pagination is bounded everywhere: `perPage` is clamped to 100, and there is no unpaginated "get all".
-- Database errors are mapped once, centrally (`P2002` → 409, `P2003` → 400, `P2025` → 404), behind a stable `errorCode` contract that clients program against.
-
-### Background work
-
-- BullMQ is **the** mechanism for immediate, delayed and recurring work. It ships with retries and backoff, cancellation, rescheduling, bounded retention, and one logfmt line per lifecycle transition. A job's log lines carry the request id of the request that enqueued it.
-- Queues, jobs and recurring schedules each have one registry. A job with no handler, or a queue with no processor, fails the boot. A schedule that Redis still holds but the code no longer declares is removed when the worker starts.
-- Recurring work uses **BullMQ job schedulers stored in Redis**, not an in-process cron. A decorator-driven cron fires once per process, so a horizontally scaled API runs every sweep N times, and a restart during the scheduled minute skips it silently. A job scheduler produces exactly one job per tick, however many workers exist.
-
-### Observability
-
-- Structured pino logs (JSON in production) with `X-Request-Id` propagation, and redaction of credentials in headers and query strings.
-- OpenTelemetry traces and metrics over vendor-neutral OTLP. Scrape them at the Collector; there is no `/metrics` endpoint.
-- Health endpoints for liveness, readiness (database and queue), the worker heartbeat and the deployed version. Worker health is deliberately **off** readiness, so a restarting worker cannot pull the API out of rotation. A failing check logs the real cause and returns a fixed string, because driver errors quote internal hosts and users (CWE-209).
-
-### Testing and quality
-
-- e2e suites run in parallel against real PostgreSQL, Redis and S3-compatible storage. Each Jest worker gets its own database and Redis logical DB, on an isolated test stack that never touches development data.
-- The suite asserts invariants rather than counts: tenant isolation, ownership, token families, races. The request edge it tests (helmet, CORS, prefix, proxy trust, Swagger gate) is the one production serves.
-- TypeScript runs in strict mode, plus `noUncheckedIndexedAccess` and `noImplicitOverride`. ESLint, with Prettier, is the gate and never rewrites files.
-
-### Deployment and operations
-
-- Multi-stage Dockerfile: a non-root runtime under `tini` with npm stripped, plus a separate `migrate` target for the migration job.
-- Swagger UI at `/api/docs`, generated from DTOs. It is always off in production and can be turned off elsewhere.
-- An image publishing workflow ([`publish-image.yml`](.github/workflows/publish-image.yml)) that, after the test and security gates pass on `main` or `staging`, builds the runtime and `migrate` images, scans the runtime by digest with Trivy, attests build provenance and pushes both to GHCR. It is opt-in (`PUBLISH_ENABLED=true`), holds no server credential and deploys nothing: a single server, a container service or an autoscaled cluster pulls the same images.
-- [`docs/operations.md`](docs/operations.md) separates the operational controls that are enforced from those that are only scaffolded: backups, RPO/RTO, secret rotation, retention, incident response, rollback.
-
-<details>
-<summary><b>API surface</b>: every route, grouped by who may call it</summary>
-
-All routes are under `/api`. Swagger at `/api/docs` is the full specification.
-
-**Public**
-
-The routes that send an email, create an account or check a password require an `X-Turnstile-Token` header (`@RequireTurnstile()`; the Swagger document marks each one). Without it they answer 400 `TURNSTILE_TOKEN_MISSING`; a token Cloudflare refuses answers 400 `TURNSTILE_TOKEN_INVALID` — see `src/common/errors/README.md`.
-
-- `POST /auth/register` — creates an unverified user and emails a verification link. Returns `{ message }` only, the same for every address: a registered email creates nothing, and its owner is emailed that someone tried. A disposable domain → 400 `EMAIL_DOMAIN_DISALLOWED`.
-- `POST /auth/login` / `POST /auth/refresh` — return `{ accessToken, refreshToken, expiresIn, user }`. Login rejects with `EMAIL_NOT_VERIFIED` if the email is unverified.
-- `GET|POST /auth/verify-email` — consumes a verification link.
-- `POST /auth/resend-verification` — resends the link (always 200, no enumeration).
-- `POST /users/request-password-reset` — emails a reset link to `PASSWORD_RESET_URL?token=…&email=…` (always 200).
-- `POST /users/reset-password` — `{ email, token, newPassword }`; single use, ends every session.
-- `GET /app-versions` (paginated), `GET /app-versions/:id`, `GET /app-versions/latest?platform=mobile&os=ios` — client update checks. `os` names the **release train**: `mobile` and `desktop` ship one independently versioned build per OS, `web` ships one for everyone and omits it.
-- `GET /enums` (all) and `GET /enums/{role-scopes,permission-ownerships,app-platforms,device-types,device-oses}` — client-facing enum catalog.
-- `GET /public/ping` — example of the unauthenticated, throttled `public/` module pattern.
-
-**Authenticated**
-
-- `POST /auth/logout` / `POST /auth/logout-all` — per-token / everywhere revocation.
-- `GET /users/me`, `GET /users/me/export` (GDPR data access), `PATCH /users/me`, `DELETE /users/me` (soft delete).
-- `POST /users/me/gdpr-erase` — PII anonymisation and deletion (requires `currentPassword`).
-- `PATCH /users/me/{username,email,password}` — self-service updates; `PATCH /users/me` also sets the profile picture by the id `POST /files` returned (see `docs/file-uploads.md`). `email` and `password` end every other session and return a fresh `{ accessToken, refreshToken, expiresIn, user }`; a new email is unverified until its link is followed.
-- `POST /users/me/request-phone-verification` → `PATCH /users/me/verify-phone` — OTP-verify a phone number; `PATCH /users/me/phone` sets one unverified.
-- `GET /users/me/permissions` — the caller's packed CASL rules, for client-side ability sync.
-- `POST|GET|PATCH|DELETE /device-tokens` — your own push tokens (a platform admin manages anyone's).
-- `POST /files` — upload one file (multipart `file` + `purpose`); attach it by the returned id in a JSON request. See `docs/file-uploads.md`.
-
-**Workspace scope**
-
-- `POST|GET|PATCH|DELETE /workspaces` — any user may create one; the creator becomes its `WORKSPACE_OWNER`.
-- `.../workspaces/:workspaceId/memberships` — the **one** roster. Every role is the same resource distinguished by `roleId`, so there is no parallel tree to keep in step. Rank-guarded: you may never grant a role above your own.
-- `.../memberships/:id/{role,suspend,reactivate,transfer-ownership}` — each a separate permission, because CASL's `manage` wildcard would otherwise let anyone holding "update" also assign roles.
-- `.../workspaces/:workspaceId/invitations` (create, list, `:invitationId/resend`, revoke) and `POST /invitations/accept` — invite an address that may not have an account yet. Single-use hashed token; concurrent redemption yields exactly one membership.
-
-**Platform scope**
-
-- `POST|GET|PATCH|DELETE /users`, `/users/:id`, `/users/:id/password` — full user management.
-- `POST|DELETE /users/:userId/roles` — grant or revoke a platform role.
-- `GET /roles`, `GET /roles/:id`, `GET /permissions` — **read-only**. Roles and permissions are both code-owned; no endpoint creates one.
-- `GET /queues`, `GET|DELETE /queues/:queue/jobs/:jobId`, `POST /queues/:queue/jobs/:jobId/retry` — background-job diagnostics and recovery. Payloads are visible only to `PLATFORM_ENGINEER` (and `PLATFORM_ADMIN`); `PLATFORM_TECHNICAL_SUPPORT` can see that a job failed and retry it without reading the data it carried; app support has no queue access.
-- `POST /users/:id/{revoke-sessions,resend-verification}` — narrow support capabilities, each its own permission, so app support can help an account holder without being able to change their email.
-- `GET /audit-logs`, `GET /audit-logs/:id` — the platform audit trail. Filter by `action` / `actorId` / `targetUserId` / `startCreatedAt` / `endCreatedAt`, or cast a wide net with `?search=`, which matches the action name, either party's email and the `metadata` envelope as text (trigram-indexed). Rows arrive with `actor` / `targetUser` hydrated (id, email, name, current platform roles), batched one query per page, and still resolve for soft-deleted users.
-- `POST|PATCH|DELETE /app-versions` — release signal management.
-
-</details>
-
-## Quick start
-
-**Prerequisites:** Node 24 ([`.nvmrc`](.nvmrc)), Yarn 1.22, and Docker with Compose.
-
-Create your own repository with **Use this template** on GitHub, or clone this one:
-
-```bash
-git clone https://github.com/jaylordibe/nestjs-api.git my-api && cd my-api
-yarn install
-
-# Environment: the defaults match docker-compose; only JWT_SECRET must be set
-cp .env.example .env
-sed -i.bak "s|^JWT_SECRET=.*|JWT_SECRET=\"$(openssl rand -hex 48)\"|" .env && rm .env.bak
-
-# PostgreSQL, Redis and S3-compatible storage (RustFS) on host ports 5433 / 6378 / 9000,
-# and the Mailpit email inbox (SMTP 1025, inbox 8025)
-docker compose up -d
-
-# Schema, then the RBAC catalog. The API refuses to boot until the catalog is in the database
-yarn prisma:generate
-yarn prisma:migrate
-yarn prisma:seed        # projects the catalog and creates the SEED_* admin and user
-                        # (`yarn rbac:sync` projects the catalog alone)
-
-yarn start:dev
-```
-
-The Swagger UI is at [localhost:3000/api/docs](http://localhost:3000/api/docs)
-and the readiness check is at [localhost:3000/api/health/readiness](http://localhost:3000/api/health/readiness).
-
-Every email the API sends locally (verification links, one-time codes,
-password resets, invitations) lands in Mailpit, because `.env.example` sets
-`EMAIL_PROVIDER="smtp"` against it. Read them at [localhost:8025](http://localhost:8025),
-or from scripts and automated QA through its HTTP API:
-`GET http://localhost:8025/api/v1/messages` lists them and
-`GET http://localhost:8025/api/v1/message/<ID>` returns one with its text and
-HTML body. Set `EMAIL_PROVIDER="stub"` to log emails to the console instead.
-The e2e stack does not run Mailpit; the suite refuses every provider but the stub.
-
-Run the tests:
-
-```bash
-yarn test         # unit tests
-yarn test:e2e     # e2e: starts its own isolated stack on 5434 / 6380 / 9002 (.env.test)
-```
-
-<details>
-<summary><b>Day to day, after pulling, and troubleshooting</b></summary>
-
-**Each workday.** Containers stop when your machine restarts:
-
-```bash
-docker compose up -d      # idempotent
-yarn start:dev
-```
-
-`docker compose down` stops the containers and keeps the data;
-`docker compose down -v` also deletes the volumes.
-
-**After pulling changes:**
-
-```bash
-yarn install              # package.json changed
-yarn prisma:generate      # prisma/schema.prisma changed
-yarn prisma:migrate       # new migrations
-yarn rbac:sync            # permission catalog changed
-```
-
-**Troubleshooting**
-
-- **Port already in use (5433 / 6378 / 9000)**: something else is bound to it; `lsof -i :5433` finds it.
-- **`JWT_SECRET` boot error**: `.env.example` leaves it blank, and validation requires at least 32 characters. Generate one with `openssl rand -hex 48`.
-- **"Authorization catalog does not match the database"**: run `yarn rbac:sync`.
-- **Prisma client out of date**: run `yarn prisma:generate` after schema changes.
-- **Starting over**: run `docker compose down -v`, then `docker compose up -d`, `yarn prisma:migrate` and `yarn prisma:seed`. This deletes your local data.
-
-</details>
-
-### Commands
-
-| Command | What it does |
-|---|---|
-| `yarn start:dev` | API and worker in one process, in watch mode |
-| `yarn start:worker:dev` | The queue worker alone, in watch mode (needs `QUEUE_WORKER_ENABLED=true`) |
-| `yarn build` | Compile and type-check into `dist/` |
-| `yarn start:prod` / `yarn start:worker` | Run the compiled API / worker |
-| `yarn lint` / `yarn lint:fix` | ESLint over `src`, `test`, `scripts` and `prisma`. `lint` is the gate and never rewrites files; `lint:fix` does |
-| `yarn test` / `yarn test:cov` | Unit tests, optionally with coverage |
-| `yarn test:e2e` | e2e tests against the isolated test stack, which it starts itself |
-| `yarn stack:up` / `yarn stack:down` | Start / stop both the dev and the test stacks |
-| `yarn prisma:generate` | Regenerate the Prisma client after schema edits |
-| `yarn prisma:migrate` | Create and apply a migration in development (interactive) |
-| `yarn prisma:deploy` | Apply pending migrations non-interactively, as a deploy does |
-| `yarn prisma:seed` | Project the RBAC catalog and upsert the `SEED_*` admin and user |
-| `yarn prisma:reset` | Drop, re-migrate and reseed the development database |
-| `yarn prisma:studio` | Database browser |
-| `yarn rbac:sync` / `yarn rbac:check` | Project the permission catalog into the database / exit 1 on drift |
-
-## Building on it
-
-**Adding a resource.** Every resource follows one pattern: five standard
-endpoints (`POST /`, paginated `GET /`, `GET /:id`, `PATCH /:id`,
-`DELETE /:id`), response DTOs rather than raw rows, audit fields, scoped
-queries and an e2e spec. [`docs/resource-pattern.md`](docs/resource-pattern.md)
-has the skeletons, and `Users`, `AppVersions` and `DeviceTokens` are working
-examples.
-
-**Adding background work.** Register the job, define its payload, write the
-handler and enqueue it. [`src/common/queue/README.md`](src/common/queue/README.md)
-covers jobs, recurring schedules, idempotency and new queues.
-
-**Conventions.** [`AGENTS.md`](AGENTS.md) holds the repository's rules in
-short form (naming, layering, errors, validation, tenant isolation,
-configuration), and [`docs/engineering-conventions.md`](docs/engineering-conventions.md)
-holds the reasoning behind each one.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -409,6 +404,15 @@ test/                        # e2e specs (real Postgres + Redis + S3, no mocks) 
 
 </details>
 
+## Building on it
+
+Set `SERVICE_NAME` in `.env` first: it drives the database name, the container
+names and the JWT `iss` / `aud`.
+
+- **Adding a resource.** Every resource follows one pattern: five standard endpoints (`POST /`, paginated `GET /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`), response DTOs rather than raw rows, audit fields, scoped queries and an e2e spec. The [resource pattern](docs/resource-pattern.md) has the skeletons; `Users`, `AppVersions` and `DeviceTokens` are working examples.
+- **Adding background work.** Register the job, define its payload, write the handler and enqueue it. The [queue guide](src/common/queue/README.md) covers jobs, recurring schedules, idempotency and new queues.
+- **Conventions.** [`AGENTS.md`](AGENTS.md) holds the repository's rules in short form (naming, layering, errors, validation, tenant isolation, configuration); [engineering conventions](docs/engineering-conventions.md) holds the reasoning behind each one.
+
 ### Working with coding agents (optional)
 
 [`AGENTS.md`](AGENTS.md) is the repository's truth for any coding agent:
@@ -437,7 +441,7 @@ worker with `QUEUE_WORKER_ENABLED=true`.
 - [ ] `JWT_SECRET` regenerated per environment (`openssl rand -hex 48`). Validation refuses a blank, short or template value at boot.
 - [ ] `TURNSTILE_WEB_SECRET` and `TURNSTILE_MOBILE_SECRET` set to real widget secrets. Both are required in staging and production, and Cloudflare's test secrets are refused there.
 - [ ] `CORS_ORIGIN` set to an explicit origin list (`*` is refused in `NODE_ENV=production`).
-- [ ] `TRUST_PROXY` lists the addresses of the proxy hops in front of the API, and only those — see "Client topologies" in [`docs/deployment/README.md`](docs/deployment/README.md).
+- [ ] `TRUST_PROXY` lists the addresses of the proxy hops in front of the API, and only those — see "Client topologies" in the [deployment contract](docs/deployment/README.md).
 - [ ] `TRUST_CLOUDFLARE_HEADERS` left at `false` **unless** the origin is provably unreachable except through Cloudflare (an edge or firewall that admits only Cloudflare's ranges). These headers are forgeable by anyone who can reach the origin directly, and they are written into `audit_logs`, the table an incident responder trusts.
 - [ ] `EMAIL_PROVIDER=resend` (with `RESEND_API_KEY`) or `mailgun` (with `MAILGUN_API_KEY` and `MAILGUN_DOMAIN`), and `EMAIL_FROM` on a domain verified with that provider, with DKIM/SPF/DMARC in DNS.
 - [ ] `OTEL_EXPORTER_OTLP_ENDPOINT` pointed at an OpenTelemetry Collector (traces and metrics), with an error tracker wired behind it or into pino.
@@ -453,20 +457,6 @@ worker with `QUEUE_WORKER_ENABLED=true`.
 - [ ] `GET /api/health/workers` monitored. It is off readiness on purpose, so nothing else will tell you the worker died.
 
 </details>
-
-## Documentation
-
-| Document | For |
-|---|---|
-| [`AGENTS.md`](AGENTS.md) | Repository rules, canonical commands and high-risk paths |
-| [Engineering conventions](docs/engineering-conventions.md) | The reasoning behind every rule |
-| [Authorization contract](src/common/authorization/README.md) | RBAC, CASL, tenant isolation, roles, memberships and invitations |
-| [Queue infrastructure](src/common/queue/README.md) | Jobs, schedules, retries, idempotency, running the worker |
-| [Error contract](src/common/errors/README.md) | The error envelope and `ErrorCode` catalog |
-| [Resource pattern](docs/resource-pattern.md) | Skeletons for a new CRUD resource |
-| [Deployment contract](docs/deployment/README.md) | What the application needs from any platform |
-| [Deployment overview](docs/README.md) | Publishing images, and what any platform must provide |
-| [Operational readiness](docs/operations.md) | Which operational controls are enforced, and which are only scaffolded |
 
 ## Stack
 
@@ -484,12 +474,6 @@ worker with `QUEUE_WORKER_ENABLED=true`.
 | API docs | `@nestjs/swagger`, generated from DTOs by the compiler plugin |
 | Testing | Jest + supertest; e2e against real infrastructure |
 
----
-
-<div align="center">
-
-**Production decisions included.**
+## License
 
 MIT licensed. See [LICENSE](LICENSE).
-
-</div>

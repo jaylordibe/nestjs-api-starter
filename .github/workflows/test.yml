@@ -405,7 +405,7 @@ jobs:
           context: .
           push: false
           load: true
-          tags: nestjs-api:ci
+          tags: nestjs-api-starter:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -424,7 +424,7 @@ jobs:
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: nestjs-api:ci
+          image-ref: nestjs-api-starter:ci
           format: table
           exit-code: '1'
           severity: 'HIGH,CRITICAL'
