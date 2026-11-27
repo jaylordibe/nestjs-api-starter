@@ -64,23 +64,7 @@ const BLOCKING_SEVERITIES = new Set(['high', 'critical']);
 // permits, at which point the lockfile was stale rather than the constraint
 // real, and a refresh clears the advisory outright — rung 1 of the ladder above.
 // That is why every entry carries a review date.
-const ALLOWLISTED_ADVISORIES = [
-  {
-    ids: ['GHSA-fc5q-39xc-vjpf', 'CVE-2026-112366', '1247710'],
-    package: 'picomatch',
-    reason:
-      'ReDoS through single-branch repeated extglobs such as +(*), affecting ' +
-      'picomatch <=4.0.7. 4.0.7 is the latest release and no patched version ' +
-      'exists (the upstream fix, micromatch/picomatch#235, closed unmerged), so ' +
-      'neither an upgrade nor a resolutions override can clear it. GitHub ' +
-      'withdrew the advisory on 2026-11-18; the npm audit feed still reports ' +
-      'it. Not exploitable here: picomatch is reached only through dev tooling ' +
-      '(jest, @nestjs/cli, typescript-eslint) — `npm ls picomatch --omit=dev` ' +
-      'is empty, so the runtime image never ships it — and the glob patterns ' +
-      'those tools compile come from committed config, never from a request.',
-    reviewBy: '2026-12-19',
-  },
-];
+const ALLOWLISTED_ADVISORIES = [];
 
 const auditJsonPath = process.argv[2];
 if (!auditJsonPath) {
