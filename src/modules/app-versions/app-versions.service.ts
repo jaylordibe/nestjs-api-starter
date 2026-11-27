@@ -18,6 +18,7 @@ import {
   isSingleDistributionPlatform,
   RELEASE_TRAIN_OS_BY_PLATFORM,
 } from './release-train-registry';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 const APP_VERSION_SORTABLE_COLUMNS = [
   'releaseDate',
@@ -54,7 +55,7 @@ export class AppVersionsService {
     });
     if (actorId) {
       await this.auditService.record({
-        action: 'app_version.created',
+        action: AuditAction.APP_VERSION_CREATED,
         actorId,
         metadata: {
           appVersionId: created.id,
@@ -193,7 +194,7 @@ export class AppVersionsService {
     });
     if (actorId) {
       await this.auditService.record({
-        action: 'app_version.updated',
+        action: AuditAction.APP_VERSION_UPDATED,
         actorId,
         metadata: {
           appVersionId: id,
@@ -211,7 +212,7 @@ export class AppVersionsService {
     await this.prisma.appVersion.delete({ where: { id } });
     if (actorId) {
       await this.auditService.record({
-        action: 'app_version.deleted',
+        action: AuditAction.APP_VERSION_DELETED,
         actorId,
         metadata: {
           appVersionId: id,

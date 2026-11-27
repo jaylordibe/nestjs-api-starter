@@ -50,6 +50,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UserPermissionsResponseDto } from './dto/user-permissions-response.dto';
 import { UserResponseDto } from './dto/user-response.dto';
 import { VerifyAuthUserPhoneDto } from './dto/verify-auth-user-phone.dto';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 const OTP_EXPIRY_MS = 15 * 60 * 1000;
 const PASSWORD_RESET_EXPIRY_MINUTES = 60;
@@ -134,7 +135,7 @@ export class UsersService {
     actorId: string | null,
   ): Promise<void> {
     const auditLogId = await this.auditService.record({
-      action: 'user.email_changed',
+      action: AuditAction.USER_EMAIL_CHANGED,
       actorId,
       targetUserId: user.id,
       metadata: { previousEmail: user.email, newEmail },
@@ -349,7 +350,7 @@ export class UsersService {
     const change = await this.prisma.auditLog.findFirst({
       where: {
         id: auditLogId,
-        action: 'user.email_changed',
+        action: AuditAction.USER_EMAIL_CHANGED,
         targetUserId: userId,
       },
       select: { createdAt: true, metadata: true },
@@ -416,11 +417,6 @@ export class UsersService {
       }
       throw Errors.invalidLink();
     }
-    await this.auditService.record({
-      action: 'user.email_verified',
-      actorId: user.id,
-      targetUserId: user.id,
-    });
   }
 
   async create(dto: CreateUserDto, actorId: string | null): Promise<User> {
@@ -455,7 +451,7 @@ export class UsersService {
     // Only audit admin-initiated creates; self-signup has no actor.
     if (actorId) {
       await this.auditService.record({
-        action: 'user.created.by_admin',
+        action: AuditAction.USER_CREATED_BY_ADMIN,
         actorId,
         targetUserId: user.id,
         metadata: { email: user.email },
@@ -663,7 +659,7 @@ export class UsersService {
 
     if (actorId && actorId !== id) {
       await this.auditService.record({
-        action: 'user.updated.by_admin',
+        action: AuditAction.USER_UPDATED_BY_ADMIN,
         actorId,
         targetUserId: id,
         metadata: {
@@ -735,7 +731,7 @@ export class UsersService {
     await this.deleteAccount(id, actorId);
     if (actorId) {
       await this.auditService.record({
-        action: 'user.soft_deleted.by_admin',
+        action: AuditAction.USER_SOFT_DELETED_BY_ADMIN,
         actorId,
         targetUserId: id,
       });
@@ -835,7 +831,7 @@ export class UsersService {
     await this.invalidateGrantsFor([userId, ...affectedUserIds]);
 
     await this.auditService.record({
-      action: 'user.gdpr_erased',
+      action: AuditAction.USER_GDPR_ERASED,
       actorId: userId,
       targetUserId: userId,
       // Ids only. The workspace NAMES are personal data in a single-proprietor
@@ -1014,7 +1010,7 @@ export class UsersService {
     // instead.
     await this.deleteAccount(userId, actorId);
     await this.auditService.record({
-      action: 'user.self_deleted',
+      action: AuditAction.USER_SELF_DELETED,
       actorId,
       targetUserId: userId,
     });
@@ -1239,7 +1235,7 @@ export class UsersService {
       actorId,
     );
     await this.auditService.record({
-      action: 'password.reset.by_admin',
+      action: AuditAction.PASSWORD_RESET_BY_ADMIN,
       actorId,
       targetUserId: userId,
     });
@@ -1415,7 +1411,7 @@ export class UsersService {
       redeemResetToken: { tokenHash },
     });
     await this.auditService.record({
-      action: 'password.reset.completed',
+      action: AuditAction.PASSWORD_RESET_COMPLETED,
       actorId: user.id,
       targetUserId: user.id,
     });
@@ -1435,7 +1431,7 @@ export class UsersService {
     const user = await this.findById(userId);
     await this.refreshTokenService.endAllSessions(user.id, actorId);
     await this.auditService.record({
-      action: 'user.sessions_revoked_by_support',
+      action: AuditAction.USER_SESSIONS_REVOKED_BY_SUPPORT,
       actorId,
       targetUserId: user.id,
     });
@@ -1449,20 +1445,12 @@ export class UsersService {
    * authenticated staff who can already see the account, so it can 404 honestly
    * and report whether there was anything to send.
    */
-  async resendVerificationForUser(
-    userId: string,
-    actorId: string,
-  ): Promise<void> {
+  async resendVerificationForUser(userId: string): Promise<void> {
     const user = await this.findById(userId);
     if (user.emailVerifiedAt) {
       throw Errors.resourceConflict('That account is already verified');
     }
     await this.queueEmailVerification(user.id);
-    await this.auditService.record({
-      action: 'user.verification_resent_by_support',
-      actorId,
-      targetUserId: user.id,
-    });
   }
 }
 

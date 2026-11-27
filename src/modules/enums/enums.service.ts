@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { humanizeEnumValue } from '../../common/util/humanize-enum-value.util';
 import { AppPlatform } from '../../common/enums/app-platform.enum';
 import { DeviceOs } from '../../common/enums/device-os.enum';
 import { DeviceType } from '../../common/enums/device-type.enum';
@@ -11,7 +12,7 @@ import { EnumOptionDto } from './dto/enum-option.dto';
 // element; values without an override fall back to the humanized label.
 type EnumMeta = Record<string, EnumOptionMeta>;
 
-// Only where humanize() would be wrong (acronym casing). Everything else
+// Only where humanizeEnumValue() would be wrong (acronym casing). Everything else
 // humanizes cleanly (`smartphone` → "Smartphone").
 const DEVICE_OS_META: EnumMeta = {
   [DeviceOs.IOS]: { label: 'iOS' },
@@ -31,18 +32,6 @@ const ENUM_REGISTRY: ReadonlyArray<readonly [string, object, EnumMeta?]> = [
   ['deviceType', DeviceType],
   ['deviceOs', DeviceOs, DEVICE_OS_META],
 ];
-
-// `smart_watch` → `Smart Watch`. Fallback label when no meta override is set.
-function humanize(value: string): string {
-  return value
-    .split('_')
-    .map((part) =>
-      part.length === 0
-        ? ''
-        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
-    )
-    .join(' ');
-}
 
 @Injectable()
 export class EnumsService {
@@ -72,7 +61,7 @@ export class EnumsService {
       const override = meta?.[value];
       return new EnumOptionDto({
         value,
-        label: override?.label ?? humanize(value),
+        label: override?.label ?? humanizeEnumValue(value),
         description: override?.description,
         sortOrder: index + 1,
       });

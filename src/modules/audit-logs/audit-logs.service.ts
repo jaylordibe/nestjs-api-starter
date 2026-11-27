@@ -2,13 +2,34 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buildOrderBy, SortOrder } from '../../common/dto/meta-query.dto';
 import { PaginationMeta } from '../../common/dto/paginated-response.dto';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 import { Errors } from '../../common/errors/errors';
 import { buildDateRangeFilter } from '../../common/util/date-range.util';
+import {
+  enumValueNamespace,
+  humanizeNamespacedEnumValue,
+} from '../../common/util/humanize-enum-value.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditActionOptionDto } from './dto/audit-action-option.dto';
 import { AuditLogQueryDto } from './dto/audit-log-query.dto';
 import { AuditLogRow, AuditLogUserRef } from './dto/audit-log-response.dto';
 
 const AUDIT_LOG_SORTABLE_COLUMNS = ['createdAt', 'action'] as const;
+
+// Every action this API can record, in `AuditAction` declaration order. Static,
+// so built once and frozen. Labels and groups derive from the value, so a new
+// action needs nothing here.
+const AUDIT_ACTION_OPTIONS: readonly AuditActionOptionDto[] = Object.freeze(
+  Object.values(AuditAction).map(
+    (value, index) =>
+      new AuditActionOptionDto({
+        value,
+        label: humanizeNamespacedEnumValue(value),
+        sortOrder: index + 1,
+        group: enumValueNamespace(value),
+      }),
+  ),
+);
 
 // Read-only. Audit rows are written by `AuditService` and never edited or
 // deleted through the API — an audit trail you can mutate is not an audit
@@ -25,6 +46,21 @@ export class AuditLogsService {
   async findPaginated(
     query: AuditLogQueryDto,
   ): Promise<{ data: AuditLogRow[]; meta: PaginationMeta }> {
+    // Both bounds are inclusive, so equal bounds are one instant; an end
+    // before the start can match nothing and is refused rather than answered
+    // with an empty page.
+    if (
+      query.startCreatedAt &&
+      query.endCreatedAt &&
+      new Date(query.endCreatedAt) < new Date(query.startCreatedAt)
+    ) {
+      throw Errors.validationFailed([
+        {
+          field: 'endCreatedAt',
+          constraints: ['endCreatedAt must not be before startCreatedAt'],
+        },
+      ]);
+    }
     const { page, perPage } = query;
     const where = await this.buildFilter(query);
     const [rows, total] = await this.prisma.$transaction([
@@ -47,6 +83,10 @@ export class AuditLogsService {
       data: await this.hydrateUserRefs(rows),
       meta: { page, perPage, total, totalPages: Math.ceil(total / perPage) },
     };
+  }
+
+  findActions(): readonly AuditActionOptionDto[] {
+    return AUDIT_ACTION_OPTIONS;
   }
 
   async findById(id: string): Promise<AuditLogRow> {

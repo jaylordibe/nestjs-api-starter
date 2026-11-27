@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { AuditAction } from '../src/common/enums/audit-action.enum';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
 import request from 'supertest';
@@ -318,7 +319,7 @@ describe('Users (e2e)', () => {
       const spy = jest
         .spyOn(auditService, 'record')
         .mockImplementation((entry) =>
-          entry.action === 'user.email_changed'
+          entry.action === AuditAction.USER_EMAIL_CHANGED
             ? Promise.resolve(null)
             : record(entry),
         );

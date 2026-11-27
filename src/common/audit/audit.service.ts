@@ -2,9 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ClsService, ClsStore } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditAction } from '../enums/audit-action.enum';
 
 export interface AuditEntry {
-  action: string;
+  // Typed as the enum so an undeclared action does not compile.
+  action: AuditAction;
   actorId: string | null;
   targetUserId?: string | null;
   // Typed as `InputJsonObject` (not the broader `InputJsonValue` union) so

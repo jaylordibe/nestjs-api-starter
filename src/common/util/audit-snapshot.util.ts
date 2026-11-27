@@ -1,8 +1,8 @@
 import type { Prisma } from '@prisma/client';
 
 // Columns that must never reach `audit_logs.metadata`, whatever row is being
-// snapshotted. Every platform staff role reads the audit trail, not just
-// PLATFORM_ADMIN, so a leaked hash is a leaked hash.
+// snapshotted. More than PLATFORM_ADMIN reads the audit trail (Platform
+// Engineer holds `read AuditLog` too), so a leaked hash is a leaked hash.
 //
 // Denylist rather than allowlist on purpose: a new sensitive column added to a
 // model would otherwise be snapshotted by default until someone remembered to

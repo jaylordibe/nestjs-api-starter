@@ -1,4 +1,6 @@
-import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { AuditAction } from '../../../common/enums/audit-action.enum';
 import { IsUtcIsoString } from '../../../common/decorators/is-utc-iso-string.decorator';
 import { MetaQueryDto } from '../../../common/dto/meta-query.dto';
 
@@ -9,12 +11,16 @@ import { MetaQueryDto } from '../../../common/dto/meta-query.dto';
 // why). The remaining fields are exact-match narrowing for when search is too
 // blunt: most operators paste a UUID or pick a range rather than scroll.
 export class AuditLogQueryDto extends MetaQueryDto {
-  // Exact-match on the dotted action name (e.g. `user.role_assigned`). Use
-  // `search` for substring matching across actions.
+  // Exact match on one action the API records now, as `GET
+  // /api/audit-logs/actions` lists them; anything else is a 400. Rows of an
+  // action no longer recorded keep their name and are found with `search`,
+  // which matches the action name as text. A plain string in the schema, like
+  // the `value` it is picked from, so a new action changes no client's
+  // generated types; the enum is checked here.
+  @ApiPropertyOptional({ type: String })
   @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  action?: string;
+  @IsEnum(AuditAction)
+  action?: AuditAction;
 
   @IsOptional()
   @IsUUID()
@@ -39,6 +45,10 @@ export class AuditLogQueryDto extends MetaQueryDto {
   @IsUtcIsoString()
   startCreatedAt?: string;
 
+  /**
+   * Inclusive upper bound on `createdAt`, a UTC instant. Must not be before
+   * `startCreatedAt` (400 VALIDATION_FAILED on `endCreatedAt`).
+   */
   @IsOptional()
   @IsUtcIsoString()
   endCreatedAt?: string;

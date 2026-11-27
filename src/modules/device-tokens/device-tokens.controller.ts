@@ -103,9 +103,8 @@ export class DeviceTokensController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
     @Param('id', new ParseUUIDPipe()) id: string,
-    @CurrentUser() currentUser: AuthenticatedUser,
     @CurrentAbility() ability: AppAbility,
   ): Promise<void> {
-    await this.deviceTokensService.remove(id, ability, currentUser.id);
+    await this.deviceTokensService.remove(id, ability);
   }
 }

@@ -35,6 +35,7 @@ import {
 } from '../memberships/workspace-memberships.service';
 import { CreateWorkspaceInvitationDto } from './dto/create-workspace-invitation.dto';
 import type { WorkspaceInvitationRow } from './dto/workspace-invitation-response.dto';
+import { AuditAction } from '../../../common/enums/audit-action.enum';
 
 const INVITATION_INCLUDE = {
   role: { select: { id: true, name: true, rank: true } },
@@ -230,7 +231,7 @@ export class WorkspaceInvitationsService {
 
     await this.queueInvitationEmail(invitation.id, token, actorId);
     await this.auditService.record({
-      action: 'workspace_invitation.created',
+      action: AuditAction.WORKSPACE_INVITATION_CREATED,
       actorId,
       targetUserId: existingUser?.id ?? null,
       // The token is NOT recorded, not even hashed: an audit log is read by
@@ -314,11 +315,7 @@ export class WorkspaceInvitationsService {
     ability: AppAbility,
     actorId: string,
   ): Promise<void> {
-    const existing = await this.findVisibleInvitation(
-      workspaceId,
-      invitationId,
-      ability,
-    );
+    await this.findVisibleInvitation(workspaceId, invitationId, ability);
 
     // Conditional, not a read-then-write: revoking and accepting race, and the
     // loser must not silently overwrite the winner.
@@ -336,13 +333,6 @@ export class WorkspaceInvitationsService {
         'That invitation is no longer pending and cannot be revoked',
       );
     }
-
-    await this.auditService.record({
-      action: 'workspace_invitation.revoked',
-      actorId,
-      targetUserId: existing.invitedUserId,
-      metadata: { workspaceId, invitationId },
-    });
   }
 
   /**
@@ -425,13 +415,6 @@ export class WorkspaceInvitationsService {
     }
 
     await this.queueInvitationEmail(existing.id, token, actorId);
-    await this.auditService.record({
-      action: 'workspace_invitation.resent',
-      actorId,
-      targetUserId: existing.invitedUserId,
-      // No token material, hashed or otherwise — same rule as `create`.
-      metadata: { workspaceId, invitationId },
-    });
 
     return this.prisma.workspaceInvitation.findUniqueOrThrow({
       where: { id: invitationId },
@@ -651,7 +634,7 @@ export class WorkspaceInvitationsService {
     // Their authority changed the instant the transaction committed.
     await this.permissionLoaderService.invalidateUser(actor.id);
     await this.auditService.record({
-      action: 'workspace_invitation.accepted',
+      action: AuditAction.WORKSPACE_INVITATION_ACCEPTED,
       actorId: actor.id,
       targetUserId: actor.id,
       metadata: {

@@ -421,9 +421,8 @@ export class UsersController {
   @ApiOkResponse({ type: OperationAcknowledgementDto })
   async resendVerification(
     @Param('id', new ParseUUIDPipe()) id: string,
-    @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<OperationAcknowledgementDto> {
-    await this.usersService.resendVerificationForUser(id, currentUser.id);
+    await this.usersService.resendVerificationForUser(id);
     return { isOk: true };
   }
 }

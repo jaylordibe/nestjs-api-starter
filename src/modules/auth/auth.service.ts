@@ -18,6 +18,7 @@ import { RegisterResponseDto } from './dto/register-response.dto';
 import type { RefreshTokenContext } from './refresh-token.service';
 import { RefreshTokenService } from './refresh-token.service';
 import { LOGOUT_KEY_PREFIX } from './strategies/jwt.strategy';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 // The one answer to every registration, new address or not.
 const REGISTERED_MESSAGE =
@@ -59,7 +60,7 @@ export class AuthService {
         await this.usersService.resendEmailVerification(existing.email);
       }
       await this.auditService.record({
-        action: 'user.registration_attempted_existing',
+        action: AuditAction.USER_REGISTRATION_ATTEMPTED_EXISTING,
         actorId: null,
         targetUserId: existing.id,
       });
@@ -70,7 +71,7 @@ export class AuthService {
     // The only place a self-signup's request envelope (ip, user agent,
     // request id) is persisted; AuditService attaches it automatically.
     await this.auditService.record({
-      action: 'user.registered',
+      action: AuditAction.USER_REGISTERED,
       actorId: null,
       targetUserId: user.id,
     });
@@ -157,11 +158,6 @@ export class AuthService {
     }
 
     if (!currentUser.jti || !currentUser.exp) {
-      await this.auditService.record({
-        action: 'auth.logout.no_jti',
-        actorId: currentUser.id,
-        targetUserId: currentUser.id,
-      });
       return;
     }
     const ttlSeconds = Math.max(
@@ -174,12 +170,6 @@ export class AuthService {
       'EX',
       ttlSeconds,
     );
-    await this.auditService.record({
-      action: 'auth.logout',
-      actorId: currentUser.id,
-      targetUserId: currentUser.id,
-      metadata: { jti: currentUser.jti },
-    });
   }
 
   /**
@@ -189,7 +179,7 @@ export class AuthService {
   async logoutAll(userId: string): Promise<void> {
     await this.refreshTokenService.endAllSessions(userId, userId);
     await this.auditService.record({
-      action: 'auth.logout_all',
+      action: AuditAction.AUTH_LOGOUT_ALL,
       actorId: userId,
       targetUserId: userId,
     });

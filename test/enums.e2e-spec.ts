@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { AuditAction } from '../src/common/enums/audit-action.enum';
 import { createTestApp } from './setup/test-app';
 
 interface EnumOption {
@@ -108,5 +109,19 @@ describe('Enums (e2e)', () => {
       .expect(200);
     expect(Array.isArray(stale.body)).toBe(true);
     expect((stale.body as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  // The audit actions are the platform's detection vocabulary, served only to
+  // audit readers by `GET /api/audit-logs/actions`. This aggregate is public,
+  // so no list here may carry one.
+  it('GET /api/enums carries no audit action', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/enums')
+      .expect(200);
+    const auditActions = new Set<string>(Object.values(AuditAction));
+    const leaked = Object.values(res.body as Record<string, EnumOption[]>)
+      .flat()
+      .filter((option) => auditActions.has(option.value));
+    expect(leaked).toEqual([]);
   });
 });

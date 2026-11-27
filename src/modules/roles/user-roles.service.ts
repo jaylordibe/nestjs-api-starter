@@ -5,6 +5,7 @@ import { RoleScope } from '../../common/enums/role-scope.enum';
 import { Errors } from '../../common/errors/errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PermissionLoaderService } from '../authorization/permission-loader.service';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 // A principal with no platform role has no authority to delegate, so they may
 // grant nothing. Most accounts legitimately sit here: platform roles are staff
@@ -56,7 +57,7 @@ export class UserRolesService {
 
     await this.permissionLoaderService.invalidateUser(userId);
     await this.auditService.record({
-      action: 'user.role_assigned',
+      action: AuditAction.USER_ROLE_ASSIGNED,
       actorId,
       targetUserId: userId,
       metadata: { roleId, roleName: role.name },
@@ -87,7 +88,7 @@ export class UserRolesService {
     await this.prisma.userRole.delete({ where: { id: existing.id } });
     await this.permissionLoaderService.invalidateUser(userId);
     await this.auditService.record({
-      action: 'user.role_revoked',
+      action: AuditAction.USER_ROLE_REVOKED,
       actorId,
       targetUserId: userId,
       metadata: { roleId, roleName: role.name },

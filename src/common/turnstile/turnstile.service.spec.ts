@@ -9,9 +9,9 @@ import {
 } from './turnstile-circuit-breaker';
 import {
   MAX_TURNSTILE_TOKEN_LENGTH,
-  TURNSTILE_BYPASS_AUDIT_ACTION,
   TurnstileService,
 } from './turnstile.service';
+import { AuditAction } from '../enums/audit-action.enum';
 
 // The decisions layered on the breaker: which answers are verdicts, which are
 // no-answers that feed the bypass, which are our own fault and must keep
@@ -275,7 +275,7 @@ describe('TurnstileService', () => {
         expect(recordAuditEntry).toHaveBeenCalledTimes(1);
         const [entry] = recordAuditEntry.mock.calls[0] as [AuditEntry];
         expect(entry).toMatchObject({
-          action: TURNSTILE_BYPASS_AUDIT_ACTION,
+          action: AuditAction.TURNSTILE_VERIFICATION_BYPASSED,
           actorId: null,
           metadata: { widget: 'mobile' },
         });

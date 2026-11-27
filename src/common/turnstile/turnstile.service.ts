@@ -7,6 +7,7 @@ import {
   PROVIDER_FAILURE_THRESHOLD,
   TurnstileCircuitBreaker,
 } from './turnstile-circuit-breaker';
+import { AuditAction } from '../enums/audit-action.enum';
 
 // Cloudflare Turnstile: the client's widget mints a short-lived, single-use
 // token, and this service asks Cloudflare's siteverify whether it is genuine
@@ -27,8 +28,6 @@ import {
 //     `internal-error`, unreadable body)       audited bypass of the breaker.
 
 export type TurnstileWidget = 'web' | 'mobile';
-
-export const TURNSTILE_BYPASS_AUDIT_ACTION = 'turnstile.verification_bypassed';
 
 // Cloudflare's documented maximum token length. Anything longer cannot be
 // genuine, so it is refused without a call out.
@@ -252,7 +251,7 @@ export class TurnstileService {
     reason: string,
   ): Promise<void> {
     const auditLogId = await this.auditService.record({
-      action: TURNSTILE_BYPASS_AUDIT_ACTION,
+      action: AuditAction.TURNSTILE_VERIFICATION_BYPASSED,
       actorId: null,
       metadata: { widget, reason },
     });

@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { truncateAll } from './setup/db';
 import { seedRbacCatalog } from './setup/rbac';
@@ -42,9 +41,13 @@ describe('Request metadata (e2e)', () => {
 
   // Registration audits unconditionally, so it is the cheapest way to get an
   // audit row with a request envelope attached.
-  const registerWith = (headers: Record<string, string>, email: string) => {
+  const registerWith = (
+    headers: Record<string, string>,
+    email: string,
+    query = '',
+  ) => {
     const pending = request(app.getHttpServer())
-      .post('/api/auth/register')
+      .post(`/api/auth/register${query}`)
       .send({
         email,
         password: 'correct-horse-battery-1',
@@ -136,38 +139,20 @@ describe('Request metadata (e2e)', () => {
   // credential still reached the database — the table an incident responder
   // reads, and every backup of it.
   describe('secrets in the query string', () => {
-    // A SUCCESSFUL verification, deliberately. An invalid token throws before
-    // any audit row is written, so driving this with a junk token would assert
-    // against a row that does not exist — which is exactly how the first
-    // version of this test passed while proving nothing.
+    // A SUCCESSFUL registration, deliberately: a refused request writes no
+    // audit row, so a junk request would assert against a row that does not
+    // exist.
     it('redacts a query-string credential out of the persisted audit path', async () => {
-      const email = 'audit-path-redaction@example.com';
-      await registerWith({}, email).expect(201);
+      const token = 'query-secret-0123456789';
+      await registerWith(
+        {},
+        'audit-path-redaction@example.com',
+        `?token=${token}`,
+      ).expect(201);
 
-      const userId = (
-        await app.get(PrismaService).user.findFirstOrThrow({ where: { email } })
-      ).id;
-      const token = app
-        .get(JwtService)
-        .sign(
-          { sub: userId, purpose: 'email_verify', email },
-          { expiresIn: '10m' },
-        );
+      const persistedPath = (await auditEnvelope()).path;
 
-      await request(app.getHttpServer())
-        .get(`/api/auth/verify-email?token=${encodeURIComponent(token)}`)
-        .expect(302);
-
-      // The row this request wrote — NOT the registration row.
-      const row = await app.get(PrismaService).auditLog.findFirstOrThrow({
-        where: { action: 'user.email_verified' },
-        orderBy: { createdAt: 'desc' },
-      });
-      const persistedPath = (
-        (row.metadata as { request?: RequestEnvelope }).request ?? {}
-      ).path;
-
-      expect(persistedPath).toBe('/api/auth/verify-email?token=[redacted]');
+      expect(persistedPath).toBe('/api/auth/register?token=[redacted]');
       expect(persistedPath).not.toContain(token);
     });
 

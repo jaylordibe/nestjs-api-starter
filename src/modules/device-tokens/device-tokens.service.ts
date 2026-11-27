@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { DeviceToken, Prisma } from '@prisma/client';
-import { AuditService } from '../../common/audit/audit.service';
 import type { AppAbility } from '../../common/authorization/app-ability';
 import { Errors } from '../../common/errors/errors';
 import { buildOrderBy, MetaQueryDto } from '../../common/dto/meta-query.dto';
 import { PaginationMeta } from '../../common/dto/paginated-response.dto';
 import { AbilityScopedQueryService } from '../authorization/ability-scoped-query.service';
 import { PermissionCheckService } from '../authorization/permission-check.service';
-import { buildAuditSnapshot } from '../../common/util/audit-snapshot.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateDeviceTokenDto } from './dto/create-device-token.dto';
 import { UpdateDeviceTokenDto } from './dto/update-device-token.dto';
@@ -24,7 +22,6 @@ import { UpdateDeviceTokenDto } from './dto/update-device-token.dto';
 export class DeviceTokensService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
     private readonly abilityScopedQueryService: AbilityScopedQueryService,
     private readonly permissionCheckService: PermissionCheckService,
   ) {}
@@ -40,7 +37,7 @@ export class DeviceTokensService {
       userId: dto.userId,
     });
 
-    const created = await this.prisma.deviceToken.create({
+    return this.prisma.deviceToken.create({
       data: {
         userId: dto.userId,
         token: dto.token,
@@ -52,15 +49,6 @@ export class DeviceTokensService {
         updatedBy: actorId,
       },
     });
-    if (actorId) {
-      await this.auditService.record({
-        action: 'device_token.created',
-        actorId,
-        targetUserId: created.userId,
-        metadata: { deviceTokenId: created.id },
-      });
-    }
-    return created;
   }
 
   async findPaginated(
@@ -159,37 +147,14 @@ export class DeviceTokensService {
       updateData.user = { connect: { id: dto.userId } };
     }
 
-    const updated = await this.prisma.deviceToken.update({
+    return this.prisma.deviceToken.update({
       where: { id },
       data: updateData,
     });
-    if (actorId) {
-      await this.auditService.record({
-        action: 'device_token.updated',
-        actorId,
-        targetUserId: updated.userId,
-        metadata: { deviceTokenId: id },
-      });
-    }
-    return updated;
   }
 
-  async remove(
-    id: string,
-    ability: AppAbility,
-    actorId: string | null,
-  ): Promise<void> {
-    const existing = await this.findById(id, ability, 'delete');
+  async remove(id: string, ability: AppAbility): Promise<void> {
+    await this.findById(id, ability, 'delete');
     await this.prisma.deviceToken.delete({ where: { id } });
-    if (actorId) {
-      await this.auditService.record({
-        action: 'device_token.deleted',
-        actorId,
-        targetUserId: existing.userId,
-        // `token` is stripped by the snapshot denylist — a push token is a
-        // credential.
-        metadata: { deviceTokenId: id, snapshot: buildAuditSnapshot(existing) },
-      });
-    }
   }
 }

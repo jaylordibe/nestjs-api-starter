@@ -19,6 +19,7 @@ import {
 } from '../../common/util/session-cutoff.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { JwtPayload } from './strategies/jwt.strategy';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 // Where a refresh token came from, captured at issue for the audit trail.
 // Optional throughout: tokens are also issued outside an HTTP context (tests,
@@ -363,7 +364,7 @@ export class RefreshTokenService {
         `revoked session family ${familyId}`,
     );
     await this.auditService.record({
-      action: 'auth.refresh_token.replay_detected',
+      action: AuditAction.AUTH_REFRESH_TOKEN_REPLAY_DETECTED,
       actorId: userId,
       targetUserId: userId,
       metadata: {

@@ -137,6 +137,12 @@ test/            e2e specs + setup/ (global DB setup, worker isolation)
   act. `PermissionCheckService` is only for derived ownership needing a join.
 - **Audit fields:** mutating service methods take `actorId` and write
   `createdBy`/`updatedBy`. Privileged actions go through `AuditService.record`.
+- **Audit log:** record only an action that grants or removes access,
+  changes a credential or an account, moves or decides money, is an admin
+  decision, reads an ID document or bank details, or is the only copy of its
+  fact. Never a routine read, device or session housekeeping, or a system
+  step whose fact a domain row already holds. An action no longer recorded is
+  deleted from `AuditAction`; there is no retired list.
 - **Soft delete:** `prisma.scoped.*` filters top-level reads only; nested
   includes need explicit filters (ESLint bans bare `user: true` /
   `workspace: true`). Never a security boundary.

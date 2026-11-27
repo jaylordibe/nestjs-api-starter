@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { AuditAction } from '../src/common/enums/audit-action.enum';
 import { SeededRoleName } from '../src/common/enums/seeded-role-name.enum';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { truncateAll } from './setup/db';
@@ -35,6 +36,17 @@ interface AuditLogBody {
   actor: AuditLogUserRefBody | null;
   targetUser: AuditLogUserRefBody | null;
 }
+interface AuditActionOptionBody {
+  value: string;
+  label: string;
+  description: string | null;
+  sortOrder: number;
+  group: string;
+}
+interface ErrorBody {
+  errorCode: string;
+  details?: Array<{ field: string; constraints: string[] }>;
+}
 
 describe('Audit logs (e2e)', () => {
   let app: INestApplication<App>;
@@ -55,22 +67,17 @@ describe('Audit logs (e2e)', () => {
   });
 
   /**
-   * How many audit rows one `POST /workspaces` writes.
-   *
-   * Two, deliberately: `workspace.created`, and the `workspace_membership.added`
-   * event for the founding owner. The membership row is the workspace's first
+   * The one audit row a `POST /workspaces` writes: the founding owner's
+   * `workspace_membership.added`. The membership row is the workspace's first
    * tenure, and audit events are this template's membership history — see the
    * note on `WorkspaceMembership` in `schema.prisma` — so a founding owner with
-   * no recorded join would be a hole in it.
-   *
-   * Named rather than inlined because several assertions below count "every row
-   * this fixture produced", and a bare `2` in each of them says nothing about
-   * why.
+   * no recorded join would be a hole in it. The workspace itself is not
+   * audited: its row already holds that fact (AGENTS.md "Audit log").
    */
-  const AUDIT_ROWS_PER_WORKSPACE_CREATION = 2;
+  const WORKSPACE_CREATION_ACTION = 'workspace_membership.added';
 
-  // Exercises the real write path: creating a workspace records `workspace.created`
-  // plus the founding owner's join.
+  // Exercises the real write path: creating a workspace records the founding
+  // owner's join.
   const generateAuditRow = async (owner: SeededUser): Promise<void> => {
     await request(app.getHttpServer())
       .post('/api/workspaces')
@@ -96,9 +103,9 @@ describe('Audit logs (e2e)', () => {
       .set('Authorization', `Bearer ${admin.token}`)
       .expect(200);
     const body = response.body as PageBody<AuditLogBody>;
-    expect(body.data.some((row) => row.action === 'workspace.created')).toBe(
-      true,
-    );
+    expect(
+      body.data.some((row) => row.action === WORKSPACE_CREATION_ACTION),
+    ).toBe(true);
   });
 
   it('PLATFORM_ENGINEER can read the audit trail (read AuditLog)', async () => {
@@ -137,12 +144,86 @@ describe('Audit logs (e2e)', () => {
       .expect(403);
   });
 
+  describe('GET /api/audit-logs/actions', () => {
+    const listActions = (token?: string) => {
+      const pending = request(app.getHttpServer()).get(
+        '/api/audit-logs/actions',
+      );
+      return token ? pending.set('Authorization', `Bearer ${token}`) : pending;
+    };
+
+    it('lists every action, including ones with no rows, labelled and grouped', async () => {
+      // No audit row exists yet: the list comes from AuditAction, not the table.
+      expect(await app.get(PrismaService).auditLog.count()).toBe(0);
+
+      const response = await listActions(admin.token).expect(200);
+      const options = response.body as AuditActionOptionBody[];
+
+      expect(options.map((option) => option.value)).toEqual(
+        Object.values(AuditAction),
+      );
+      // Declaration order, ascending and gap-free (1-based).
+      expect(options.map((option) => option.sortOrder)).toEqual(
+        options.map((_unused, index) => index + 1),
+      );
+      expect(
+        options.find((option) => option.value === 'user.created.by_admin'),
+      ).toEqual({
+        value: 'user.created.by_admin',
+        label: 'Created By Admin',
+        description: null,
+        sortOrder: expect.any(Number) as number,
+        group: 'user',
+      });
+      expect(
+        options.find((option) => option.value === 'queue_job.cancelled'),
+      ).toMatchObject({ label: 'Cancelled', group: 'queue_job' });
+    });
+
+    it('is open to PLATFORM_ENGINEER (read AuditLog)', async () => {
+      const engineer = await createUser(app, {
+        email: 'engineer@example.com',
+        roles: [SeededRoleName.PLATFORM_ENGINEER],
+      });
+      await listActions(engineer.token).expect(200);
+    });
+
+    // The list is the platform's detection vocabulary, so it is refused to
+    // exactly those refused the trail itself.
+    it.each([
+      SeededRoleName.PLATFORM_TECHNICAL_SUPPORT,
+      SeededRoleName.PLATFORM_APP_SUPPORT,
+    ])('is refused to %s with 403', async (roleName) => {
+      const support = await createUser(app, {
+        email: `${roleName}@example.com`,
+        roles: [roleName],
+      });
+      const response = await listActions(support.token).expect(403);
+      expect((response.body as ErrorBody).errorCode).toBe('PERMISSION_DENIED');
+    });
+
+    // A workspace owner holds every workspace permission, and none on AuditLog.
+    it('is refused to a workspace owner with 403', async () => {
+      const owner = await createRegularUser(app, 'owner@example.com');
+      await generateAuditRow(owner);
+      const response = await listActions(owner.token).expect(403);
+      expect((response.body as ErrorBody).errorCode).toBe('PERMISSION_DENIED');
+    });
+
+    it('is refused to an ordinary user with 403 and to no token with 401', async () => {
+      const user = await createRegularUser(app, 'user@example.com');
+      const response = await listActions(user.token).expect(403);
+      expect((response.body as ErrorBody).errorCode).toBe('PERMISSION_DENIED');
+      await listActions().expect(401);
+    });
+  });
+
   it('filters by action and actorId', async () => {
     const owner = await createRegularUser(app, 'owner@example.com');
     await generateAuditRow(owner);
 
     const byAction = await request(app.getHttpServer())
-      .get('/api/audit-logs?action=workspace.created')
+      .get(`/api/audit-logs?action=${WORKSPACE_CREATION_ACTION}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .expect(200);
     const actionBody = byAction.body as PageBody<AuditLogBody>;
@@ -153,16 +234,38 @@ describe('Audit logs (e2e)', () => {
       .get(`/api/audit-logs?actorId=${owner.id}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .expect(200);
-    // Every row this actor produced, which is both of the creation's events.
-    expect((byActor.body as PageBody<AuditLogBody>).meta.total).toBe(
-      AUDIT_ROWS_PER_WORKSPACE_CREATION,
-    );
+    expect((byActor.body as PageBody<AuditLogBody>).meta.total).toBe(1);
 
     const noMatch = await request(app.getHttpServer())
-      .get('/api/audit-logs?action=does.not.exist')
+      .get(`/api/audit-logs?action=${AuditAction.QUEUE_JOB_CANCELLED}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .expect(200);
     expect((noMatch.body as PageBody<AuditLogBody>).meta.total).toBe(0);
+  });
+
+  // The filter takes only what the API records now, as the actions list offers
+  // them. A row of an action no longer recorded keeps its name and is found by
+  // search, which matches the action name as text.
+  it('refuses an action not recorded now with 400, and search finds its rows', async () => {
+    await app.get(PrismaService).auditLog.create({
+      data: { action: 'workspace.created', metadata: {} },
+    });
+
+    const refused = await request(app.getHttpServer())
+      .get('/api/audit-logs?action=workspace.created')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(400);
+    const body = refused.body as ErrorBody;
+    expect(body.errorCode).toBe('VALIDATION_FAILED');
+    expect(body.details?.map((detail) => detail.field)).toEqual(['action']);
+
+    const searched = await request(app.getHttpServer())
+      .get('/api/audit-logs?search=workspace.created')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    const page = searched.body as PageBody<AuditLogBody>;
+    expect(page.meta.total).toBe(1);
+    expect(page.data[0]?.action).toBe('workspace.created');
   });
 
   it('GET /api/audit-logs/:id returns a single row, and 404 for an unknown id', async () => {
@@ -171,14 +274,16 @@ describe('Audit logs (e2e)', () => {
 
     const prisma = app.get(PrismaService);
     const row = await prisma.auditLog.findFirstOrThrow({
-      where: { action: 'workspace.created' },
+      where: { action: WORKSPACE_CREATION_ACTION },
     });
 
     const response = await request(app.getHttpServer())
       .get(`/api/audit-logs/${row.id}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .expect(200);
-    expect((response.body as AuditLogBody).action).toBe('workspace.created');
+    expect((response.body as AuditLogBody).action).toBe(
+      WORKSPACE_CREATION_ACTION,
+    );
 
     await request(app.getHttpServer())
       .get('/api/audit-logs/00000000-0000-4000-8000-000000000000')
@@ -194,14 +299,19 @@ describe('Audit logs (e2e)', () => {
     it('matches a value inside the metadata envelope', async () => {
       const owner = await createRegularUser(app, 'owner@example.com');
       await generateAuditRow(owner);
+      // The workspace id appears only in the row's metadata, so a match on it
+      // proves the metadata is searched.
+      const workspace = await app
+        .get(PrismaService)
+        .workspace.findFirstOrThrow({ where: { slug: 'acme' } });
 
       const response = await request(app.getHttpServer())
-        .get('/api/audit-logs?search=acme')
+        .get(`/api/audit-logs?search=${workspace.id}`)
         .set('Authorization', `Bearer ${admin.token}`)
         .expect(200);
       const body = response.body as PageBody<AuditLogBody>;
       expect(body.meta.total).toBe(1);
-      expect(body.data[0]?.action).toBe('workspace.created');
+      expect(body.data[0]?.action).toBe(WORKSPACE_CREATION_ACTION);
     });
 
     it('matches an action substring, case-insensitively', async () => {
@@ -209,7 +319,7 @@ describe('Audit logs (e2e)', () => {
       await generateAuditRow(owner);
 
       const response = await request(app.getHttpServer())
-        .get('/api/audit-logs?search=WORKSPACE.CREA')
+        .get('/api/audit-logs?search=WORKSPACE_MEMBERSHIP.ADD')
         .set('Authorization', `Bearer ${admin.token}`)
         .expect(200);
       expect((response.body as PageBody<AuditLogBody>).meta.total).toBe(1);
@@ -226,9 +336,7 @@ describe('Audit logs (e2e)', () => {
         .set('Authorization', `Bearer ${admin.token}`)
         .expect(200);
       const body = response.body as PageBody<AuditLogBody>;
-      // The address matches on BOTH of the creation's events, since this person
-      // is the actor on each.
-      expect(body.meta.total).toBe(AUDIT_ROWS_PER_WORKSPACE_CREATION);
+      expect(body.meta.total).toBe(1);
       expect(body.data.every((row) => row.actorId === owner.id)).toBe(true);
     });
 
@@ -249,7 +357,9 @@ describe('Audit logs (e2e)', () => {
       await generateAuditRow(owner);
 
       const response = await request(app.getHttpServer())
-        .get('/api/audit-logs?action=does.not.exist&search=acme')
+        .get(
+          `/api/audit-logs?action=${AuditAction.QUEUE_JOB_CANCELLED}&search=owner@example.com`,
+        )
         .set('Authorization', `Bearer ${admin.token}`)
         .expect(200);
       expect((response.body as PageBody<AuditLogBody>).meta.total).toBe(0);
@@ -257,26 +367,42 @@ describe('Audit logs (e2e)', () => {
   });
 
   describe('createdAt range', () => {
+    // A range that ends before it starts is a mistake to name, not an empty
+    // page that reads as "nothing happened". Equal bounds are a single instant
+    // and stay valid: both ends are inclusive.
+    it('rejects an end before the start with 400 on endCreatedAt', async () => {
+      const response = await request(app.getHttpServer())
+        .get(
+          '/api/audit-logs?startCreatedAt=2026-04-20T10:00:00.000Z&endCreatedAt=2026-04-20T09:59:59.999Z',
+        )
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(400);
+      const body = response.body as ErrorBody;
+      expect(body.errorCode).toBe('VALIDATION_FAILED');
+      expect(body.details?.map((detail) => detail.field)).toEqual([
+        'endCreatedAt',
+      ]);
+    });
+
     it('filters on both bounds, inclusively, and each bound alone', async () => {
       const owner = await createRegularUser(app, 'owner@example.com');
       await generateAuditRow(owner);
 
       const prisma = app.get(PrismaService);
       const row = await prisma.auditLog.findFirstOrThrow({
-        where: { action: 'workspace.created' },
+        where: { action: WORKSPACE_CREATION_ACTION },
       });
       const createdAt = row.createdAt.toISOString();
       const before = new Date(row.createdAt.getTime() - 60_000).toISOString();
       const after = new Date(row.createdAt.getTime() + 60_000).toISOString();
 
       // Pinned to ONE action, so this measures the range filter rather than how
-      // many events a workspace creation happens to write. Without the pin, the
-      // founding owner's join event lands microseconds after `row.createdAt` and
-      // the exact-instant bound below becomes a coin flip on millisecond
-      // rounding.
+      // many events a workspace creation happens to write.
       const totalFor = async (queryString: string): Promise<number> => {
         const response = await request(app.getHttpServer())
-          .get(`/api/audit-logs?action=workspace.created&${queryString}`)
+          .get(
+            `/api/audit-logs?action=${WORKSPACE_CREATION_ACTION}&${queryString}`,
+          )
           .set('Authorization', `Bearer ${admin.token}`)
           .expect(200);
         return (response.body as PageBody<AuditLogBody>).meta.total;
@@ -385,7 +511,7 @@ describe('Audit logs (e2e)', () => {
         .expect(204);
 
       const response = await request(app.getHttpServer())
-        .get('/api/audit-logs?action=workspace.created')
+        .get(`/api/audit-logs?action=${WORKSPACE_CREATION_ACTION}`)
         .set('Authorization', `Bearer ${admin.token}`)
         .expect(200);
       const auditLog = firstElement(
@@ -400,13 +526,13 @@ describe('Audit logs (e2e)', () => {
       const prisma = app.get(PrismaService);
       await prisma.auditLog.create({
         data: {
-          action: 'system.maintenance_ran',
+          action: AuditAction.QUEUE_JOB_RETRIED,
           metadata: { note: 'no actor' },
         },
       });
 
       const response = await request(app.getHttpServer())
-        .get('/api/audit-logs?action=system.maintenance_ran')
+        .get(`/api/audit-logs?action=${AuditAction.QUEUE_JOB_RETRIED}`)
         .set('Authorization', `Bearer ${admin.token}`)
         .expect(200);
       const auditLog = firstElement(
@@ -423,7 +549,7 @@ describe('Audit logs (e2e)', () => {
 
       const prisma = app.get(PrismaService);
       const row = await prisma.auditLog.findFirstOrThrow({
-        where: { action: 'workspace.created' },
+        where: { action: WORKSPACE_CREATION_ACTION },
       });
 
       const response = await request(app.getHttpServer())

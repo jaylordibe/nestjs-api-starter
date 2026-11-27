@@ -23,6 +23,7 @@ import { WorkspaceMembershipQueryDto } from './dto/workspace-membership-query.dt
 import type { WorkspaceMembershipRow } from './dto/workspace-membership-response.dto';
 import { ChangeMembershipRoleDto } from './dto/change-membership-role.dto';
 import { UpdateWorkspaceMembershipDto } from './dto/update-workspace-membership.dto';
+import { AuditAction } from '../../../common/enums/audit-action.enum';
 
 const MEMBERSHIP_INCLUDE = {
   user: { select: { id: true, email: true, firstName: true, lastName: true } },
@@ -239,7 +240,7 @@ export class WorkspaceMembershipsService {
 
     await this.permissionLoaderService.invalidateUser(targetUser.id);
     await this.auditService.record({
-      action: 'workspace_membership.added',
+      action: AuditAction.WORKSPACE_MEMBERSHIP_ADDED,
       actorId,
       targetUserId: targetUser.id,
       metadata: {
@@ -342,19 +343,11 @@ export class WorkspaceMembershipsService {
     const existing = await this.findById(workspaceId, membershipId, ability);
     this.assertMayActOn(ability, 'update', existing);
 
-    const membership = await this.prisma.workspaceMembership.update({
+    return this.prisma.workspaceMembership.update({
       where: { id: membershipId },
       data: { notes: dto.notes, updatedBy: actorId },
       include: MEMBERSHIP_INCLUDE,
     });
-
-    await this.auditService.record({
-      action: 'workspace_membership.updated',
-      actorId,
-      targetUserId: membership.userId,
-      metadata: { workspaceId, membershipId },
-    });
-    return membership;
   }
 
   /**
@@ -437,7 +430,7 @@ export class WorkspaceMembershipsService {
 
     await this.permissionLoaderService.invalidateUser(membership.userId);
     await this.auditService.record({
-      action: 'workspace_membership.role_changed',
+      action: AuditAction.WORKSPACE_MEMBERSHIP_ROLE_CHANGED,
       actorId,
       targetUserId: membership.userId,
       metadata: {
@@ -458,7 +451,7 @@ export class WorkspaceMembershipsService {
     actorId: string,
   ): Promise<WorkspaceMembershipRow> {
     return this.transition(workspaceId, membershipId, ability, actorId, {
-      auditAction: 'workspace_membership.suspended',
+      auditAction: AuditAction.WORKSPACE_MEMBERSHIP_SUSPENDED,
       requiredAction: 'suspend',
       from: WorkspaceMembershipStatus.ACTIVE,
       to: WorkspaceMembershipStatus.SUSPENDED,
@@ -476,7 +469,7 @@ export class WorkspaceMembershipsService {
     actorId: string,
   ): Promise<WorkspaceMembershipRow> {
     return this.transition(workspaceId, membershipId, ability, actorId, {
-      auditAction: 'workspace_membership.reactivated',
+      auditAction: AuditAction.WORKSPACE_MEMBERSHIP_REACTIVATED,
       requiredAction: 'suspend',
       from: WorkspaceMembershipStatus.SUSPENDED,
       to: WorkspaceMembershipStatus.ACTIVE,
@@ -508,7 +501,7 @@ export class WorkspaceMembershipsService {
     this.assertMayActOn(ability, 'delete', existing);
 
     await this.transition(workspaceId, membershipId, ability, actorId, {
-      auditAction: 'workspace_membership.ended',
+      auditAction: AuditAction.WORKSPACE_MEMBERSHIP_ENDED,
       requiredAction: 'delete',
       // Reachable from every remaining live state; `transition` still refuses
       // a membership that has already ended.
@@ -638,7 +631,7 @@ export class WorkspaceMembershipsService {
       await this.permissionLoaderService.invalidateUser(affectedUserId);
     }
     await this.auditService.record({
-      action: 'workspace_membership.ownership_transferred',
+      action: AuditAction.WORKSPACE_MEMBERSHIP_OWNERSHIP_TRANSFERRED,
       actorId,
       targetUserId: promoted.userId,
       metadata: { workspaceId, membershipId, demotedUserIds },
@@ -662,7 +655,7 @@ export class WorkspaceMembershipsService {
     ability: AppAbility,
     actorId: string,
     options: {
-      auditAction: string;
+      auditAction: AuditAction;
       requiredAction: 'suspend' | 'delete';
       from: WorkspaceMembershipStatus | null;
       to: WorkspaceMembershipStatus;

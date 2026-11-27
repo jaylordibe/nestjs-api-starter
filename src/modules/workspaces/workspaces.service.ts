@@ -15,6 +15,7 @@ import { PermissionLoaderService } from '../authorization/permission-loader.serv
 import { WorkspaceOwnershipPolicy } from './workspace-ownership.policy';
 import { CreateWorkspaceDto } from './dto/create-workspace.dto';
 import { UpdateWorkspaceDto } from './dto/update-workspace.dto';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 @Injectable()
 export class WorkspacesService {
@@ -97,17 +98,12 @@ export class WorkspacesService {
     // so the very next request sees it.
     await this.permissionLoaderService.invalidateUser(actorId);
 
-    await this.auditService.record({
-      action: 'workspace.created',
-      actorId,
-      metadata: { workspaceId: workspace.id, slug: workspace.slug },
-    });
     // The founding membership is a JOIN, and audit events are this template's
     // membership history (see `WorkspaceMembership` in schema.prisma). Without
     // this row the one tenure that every workspace starts with — its owner's —
     // would be the only one with no recorded beginning.
     await this.auditService.record({
-      action: 'workspace_membership.added',
+      action: AuditAction.WORKSPACE_MEMBERSHIP_ADDED,
       actorId,
       targetUserId: actorId,
       metadata: {
@@ -230,7 +226,7 @@ export class WorkspacesService {
       }
     }
 
-    const updated = await this.prisma.workspace.update({
+    return this.prisma.workspace.update({
       where: { id },
       data: {
         name: dto.name,
@@ -240,12 +236,6 @@ export class WorkspacesService {
         updatedBy: actorId,
       },
     });
-    await this.auditService.record({
-      action: 'workspace.updated',
-      actorId,
-      metadata: { workspaceId: id },
-    });
-    return updated;
   }
 
   // Soft delete. `workspace_memberships` rows are left in place: the membership
@@ -288,7 +278,7 @@ export class WorkspacesService {
     }
 
     await this.auditService.record({
-      action: 'workspace.soft_deleted',
+      action: AuditAction.WORKSPACE_SOFT_DELETED,
       actorId,
       // Snapshot what it WAS. Soft delete hides the row; only the audit trail
       // records its state at the moment of deletion.

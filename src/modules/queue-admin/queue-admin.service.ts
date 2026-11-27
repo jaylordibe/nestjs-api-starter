@@ -8,6 +8,7 @@ import {
   QueueJobResponseDto,
   QueueSummaryDto,
 } from './dto/queue-job-response.dto';
+import { AuditAction } from '../../common/enums/audit-action.enum';
 
 /**
  * Authorization and audit around queue inspection.
@@ -84,7 +85,7 @@ export class QueueAdminService {
     }
 
     await this.auditService.record({
-      action: 'queue_job.retried',
+      action: AuditAction.QUEUE_JOB_RETRIED,
       actorId,
       // No payload in the metadata: an audit row is read by more people than
       // this endpoint is, and the payload is precisely what `readPayload`
@@ -112,7 +113,7 @@ export class QueueAdminService {
     }
 
     await this.auditService.record({
-      action: 'queue_job.cancelled',
+      action: AuditAction.QUEUE_JOB_CANCELLED,
       actorId,
       metadata: { queue: queueName, jobId, state },
     });
