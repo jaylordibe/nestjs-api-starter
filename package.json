@@ -130,7 +130,8 @@
     "effect": "^3.22.1",
     "@opentelemetry/auto-instrumentations-node/**/gaxios": "7.1.4",
     "glob": "^14.0.2",
-    "**/test-exclude/minimatch": "^11.0.1"
+    "**/test-exclude/minimatch": "^11.0.1",
+    "@nestjs/cli/minimatch": "^11.0.10"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
