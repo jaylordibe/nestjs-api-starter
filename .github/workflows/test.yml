@@ -303,6 +303,23 @@ jobs:
   # and the old container is already stopped. Its own job because it needs a
   # database (so it can't live in `quality`) but has nothing to do with the
   # e2e specs (so it shouldn't ride on an arbitrary shard).
+  # One stable result for the e2e shards, for the branch ruleset to require.
+  # The shard count is planned per run, so the shards' own names ("E2E (shard
+  # 2/3)") change with it and cannot be required checks. This fails unless
+  # every shard passed, including when the plan failed or a shard was skipped.
+  e2e-result:
+    name: E2E
+    needs: [e2e-plan, e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: test "$RESULT" = success
+
   authorization:
     name: Authorization catalog in sync
     runs-on: ubuntu-latest
