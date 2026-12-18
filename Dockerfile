@@ -8,6 +8,11 @@
 ARG BUNDLED_PACKAGE_MANAGERS="/usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack"
 
 FROM node:24-alpine AS base
+# The Node image is rebuilt on its own schedule, so it can lag Alpine's security
+# fixes by days; the image scan fails on any HIGH or CRITICAL finding that has a
+# fix. Upgrading here gives every stage, and so every image that ships, the
+# fixed packages as soon as Alpine publishes them.
+RUN apk upgrade --no-cache
 WORKDIR /app
 
 FROM base AS deps
