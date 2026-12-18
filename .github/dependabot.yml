@@ -1,0 +1,16 @@
+# Dependabot proposes each round of new action releases as ONE pull request that
+# bumps them all, so CI runs and you review once rather than once per action.
+#
+# npm packages get Dependabot's security updates (enabled in the repository's
+# settings), not routine version bumps.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
