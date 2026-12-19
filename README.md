@@ -142,6 +142,15 @@ owner seat, where recurring work runs on four replicas, and which configuration
 is too dangerous to boot with. This template answers those up front, keeps the
 reasoning next to the code, and has a machine check the answer wherever one can.
 
+**A good fit for** SaaS and multi-tenant products where one tenant must never
+read another's data; APIs with real authorization requirements (staff roles,
+tenant roles, support access); systems with background work; and teams that
+want one reviewed baseline for every new service.
+
+**Probably more than you need for** prototypes, small single-purpose services,
+CRUD APIs with no tenancy and one kind of user, or anything plain `nest new`
+already covers. This template has real moving parts to own.
+
 ### Identity and sessions
 
 - Email-verified registration. Password sign-in is throttled per identifier and address (5/min) and per address across identifiers (30/min), with no account lockout; an unknown email costs the same bcrypt work as a wrong password.
@@ -192,7 +201,7 @@ reasoning next to the code, and has a machine check the answer wherever one can.
 - Swagger UI at `/api/docs`, generated from DTOs; always off in production. An MCP endpoint at `/api/mcp` with OAuth sign-in ([MCP guide](docs/mcp.md)).
 
 <details>
-<summary><b>API surface</b>: every route, grouped by who may call it</summary>
+<summary><b>API surface</b>: the REST routes, grouped by who may call it</summary>
 
 All routes are under `/api`. Swagger at `/api/docs` is the full specification.
 
@@ -209,6 +218,7 @@ The routes that send an email, create an account or check a password require an 
 - `GET /app-versions` (paginated), `GET /app-versions/:id`, `GET /app-versions/latest?platform=mobile&os=ios` — client update checks. `os` names the **release train**: `mobile` and `desktop` ship one independently versioned build per OS, `web` ships one for everyone and omits it.
 - `GET /enums` (all) and `GET /enums/{role-scopes,permission-ownerships,app-platforms,device-types,device-oses}` — client-facing enum catalog.
 - `GET /public/ping` — example of the unauthenticated, throttled `public/` module pattern.
+- `GET /health/{liveness,readiness,workers,version}` — health checks, worker heartbeat and the deployed version.
 
 **Authenticated**
 
@@ -238,16 +248,9 @@ The routes that send an email, create an account or check a password require an 
 - `GET /audit-logs`, `GET /audit-logs/:id` — the platform audit trail. `GET /audit-logs/actions` lists every action the API records (from `AuditAction`), labelled and grouped, for an admin's action filter. Filter by `action` / `actorId` / `targetUserId` / `startCreatedAt` / `endCreatedAt`, or cast a wide net with `?search=`, which matches the action name, either party's email and the `metadata` envelope as text (trigram-indexed). Rows arrive with `actor` / `targetUser` hydrated (id, email, name, current platform roles), batched one query per page, and still resolve for soft-deleted users.
 - `POST|PATCH|DELETE /app-versions` — release signal management.
 
+The MCP endpoint and its OAuth routes are covered in the [MCP guide](docs/mcp.md).
+
 </details>
-
-**A good fit for** SaaS and multi-tenant products where one tenant must never
-read another's data; APIs with real authorization requirements (staff roles,
-tenant roles, support access); systems with background work; and teams that
-want one reviewed baseline for every new service.
-
-**Probably more than you need for** prototypes, small single-purpose services,
-CRUD APIs with no tenancy and one kind of user, or anything plain `nest new`
-already covers. This template has real moving parts to own.
 
 ## Documentation
 
@@ -357,6 +360,7 @@ src/
   main.ts                    # HTTP entrypoint: configureHttpApp, shutdown hooks, listen
   configure-http-app.ts      # HTTP edge: helmet, /api prefix, CORS, trust proxy, gated Swagger
   worker.ts                  # second entrypoint: same AppModule, no HTTP server, consumes queues
+  graceful-shutdown.ts       # shutdown ordering for both entrypoints
   app.module.ts              # global modules + APP_PIPE/INTERCEPTOR/FILTER/GUARD registration
   config/                    # configuration.ts (typed factory), env.validation.ts (Joi)
   prisma/                    # @Global PrismaService + soft-delete extension
@@ -369,6 +373,8 @@ src/
     errors/                  # AppException, ErrorCode catalog, Errors factory
     email/                   # EmailService, adapters (stub/resend/mailgun/smtp), typed Handlebars templates
     sms/                     # SmsService, adapters (stub/twilio)
+    send-limit/              # per-destination email/SMS budgets
+    turnstile/               # Cloudflare Turnstile guard (@RequireTurnstile)
     storage/                 # FileStorageService, adapters (stub/s3/gcs/azure)
     logging/                 # pino-http options (redaction, request id)
     telemetry/               # telemetry shutdown hook
@@ -391,6 +397,8 @@ src/
     health/                  # liveness + readiness + worker heartbeat + version
     enums/                   # public enum catalog for clients
     public/                  # example unauthenticated routes
+    mcp/                     # /api/mcp endpoint and its tools
+    mcp-oauth/               # OAuth sign-in for MCP clients
 prisma/
   schema.prisma              # models
   migrations/                # the migration history (a starter is a fork in time)
@@ -398,7 +406,7 @@ prisma/
   seed.ts                    # rbac-seeder + env-driven admin/demo users
   scripts/                   # rbac:sync / rbac:check / ZAP token scripts
   seeds/                     # static seed data
-scripts/                     # build-config contract spec
+scripts/                     # e2e shard planner + build-config contract spec
 test/                        # e2e specs (real Postgres + Redis + S3, no mocks) + setup/
 ```
 
