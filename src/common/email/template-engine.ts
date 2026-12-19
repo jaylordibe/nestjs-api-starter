@@ -146,25 +146,34 @@ export class EmailTemplateEngine implements OnModuleInit {
   // `'`, `` ` `` etc. to entities like `&#x3D;` by default. Without
   // decoding here, URLs in the plain-text fallback would render as
   // `?token&#x3D;eyJ...` in terminals and plain-text email clients.
+  //
+  // Entities are decoded in ONE pass: decoding `&amp;` first and `&lt;` after
+  // would turn the user's own `&lt;` (escaped to `&amp;lt;`) into `<`. The
+  // output is the text/plain part, never rendered as HTML.
   private htmlToText(html: string): string {
     return html
       .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/(p|div|h[1-6]|li)>/gi, '\n\n')
       .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&apos;/g, "'")
-      .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
-        String.fromCharCode(parseInt(hex, 16)),
-      )
-      .replace(/&#(\d+);/g, (_, dec: string) =>
-        String.fromCharCode(parseInt(dec, 10)),
+      .replace(
+        /&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(nbsp|amp|lt|gt|quot|apos));/g,
+        (entity, hex?: string, dec?: string, name?: string) => {
+          if (name) return NAMED_ENTITIES[name] ?? entity;
+          const code = hex ? parseInt(hex, 16) : parseInt(dec as string, 10);
+          return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+        },
       )
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
 }
+
+const NAMED_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};

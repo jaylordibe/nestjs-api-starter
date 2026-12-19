@@ -48,4 +48,23 @@ describe('EmailTemplateEngine', () => {
     expect(rendered.html).toContain('Ada');
     expect(rendered.text.length).toBeGreaterThan(0);
   });
+
+  // The plain-text fallback must show exactly what the user typed. Handlebars
+  // escapes `&lt;` to `&amp;lt;`; decoding entity by entity in sequence turned
+  // that back into `<`, decoding the user's own text a second time.
+  it('decodes each entity of the plain-text fallback exactly once', () => {
+    const rendered = engine.render('workspace-invitation', {
+      workspaceName: '&lt;b&gt; R&amp;D',
+      inviterName: 'Ada & Bob',
+      roleName: 'a=b "quoted"',
+      acceptUrl: 'https://example.test/a?token=x&next=y',
+      expiresInDays: 7,
+    });
+
+    expect(rendered.text).toContain('&lt;b&gt; R&amp;D');
+    expect(rendered.text).not.toContain('<b>');
+    expect(rendered.text).toContain('Ada & Bob');
+    expect(rendered.text).toContain('a=b "quoted"');
+    expect(rendered.text).toContain('https://example.test/a?token=x&next=y');
+  });
 });
