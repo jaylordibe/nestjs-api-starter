@@ -36,7 +36,7 @@ sed -i.bak "s|^JWT_SECRET=.*|JWT_SECRET=\"$(openssl rand -hex 48)\"|" .env && rm
 
 # PostgreSQL, Redis and S3-compatible storage (RustFS) on host ports 5433 / 6378 / 9000,
 # and the Mailpit email inbox (SMTP 1025, inbox 8025)
-docker compose up -d
+docker compose up -d --wait
 
 # Schema, then the RBAC catalog. The API refuses to boot until the catalog is in the database
 yarn prisma:generate
@@ -83,7 +83,7 @@ yarn test:e2e     # e2e: starts its own isolated stack on 5434 / 6380 / 9002 (.e
 **Each workday.** Containers stop when your machine restarts:
 
 ```bash
-docker compose up -d      # idempotent
+docker compose up -d --wait   # idempotent
 yarn start:dev
 ```
 
@@ -105,7 +105,7 @@ yarn rbac:sync                   # permission catalog changed
 - **`JWT_SECRET` boot error**: `.env.example` leaves it blank, and validation requires at least 32 characters. Generate one with `openssl rand -hex 48`.
 - **"Authorization catalog does not match the database"**: run `yarn rbac:sync`.
 - **Prisma client out of date**: run `yarn prisma:generate` after schema changes.
-- **Starting over**: run `docker compose down -v`, then `docker compose up -d`, `yarn prisma:deploy` and `yarn prisma:seed`. This deletes your local data.
+- **Starting over**: run `docker compose down -v`, then `docker compose up -d --wait`, `yarn prisma:deploy` and `yarn prisma:seed`. This deletes your local data.
 
 </details>
 
@@ -187,7 +187,7 @@ reasoning next to the code, and has a machine check the answer wherever one can.
 
 - e2e suites run in parallel against real PostgreSQL, Redis and S3-compatible storage, with no mocks. Each Jest worker gets its own database and Redis logical DB on a stack that never touches development data.
 - The suite asserts invariants rather than counts: tenant isolation, ownership, token families, races. The request edge it tests (helmet, CORS, prefix, proxy trust, Swagger gate) is the one production serves.
-- Multi-stage Dockerfile: a non-root runtime under `tini` with npm stripped, plus a separate `migrate` target.
+- Multi-stage Dockerfile on `node:24-alpine`, with OS packages upgraded at build: a non-root runtime under `tini` with npm stripped, plus a separate `migrate` target.
 - An opt-in image workflow ([`publish-image.yml`](.github/workflows/publish-image.yml)) that, after the test and security gates pass, builds both images, scans the runtime with Trivy, attests provenance and pushes to GHCR. It holds no server credential and deploys nothing.
 - Swagger UI at `/api/docs`, generated from DTOs; always off in production. An MCP endpoint at `/api/mcp` with OAuth sign-in ([MCP guide](docs/mcp.md)).
 
@@ -393,7 +393,7 @@ src/
     public/                  # example unauthenticated routes
 prisma/
   schema.prisma              # models
-  migrations/                # the migration history, from `init` (a starter is a fork in time)
+  migrations/                # the migration history (a starter is a fork in time)
   rbac-seeder.ts             # projects the permission catalog onto the DB (used by seed.ts and rbac:sync)
   seed.ts                    # rbac-seeder + env-driven admin/demo users
   scripts/                   # rbac:sync / rbac:check / ZAP token scripts
@@ -409,6 +409,20 @@ test/                        # e2e specs (real Postgres + Redis + S3, no mocks) 
 Set `SERVICE_NAME` in `.env` first: it drives the database name, the container
 names and the JWT `iss` / `aud`.
 
+**Forking.** This is a template, so a defect here is inherited by every fork.
+Replace the **Consumers** section in `AGENTS.md` with your real clients before
+your first contract change.
+
+**Dependabot auto-merge.** [`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml)
+approves and auto-merges every non-major Dependabot update, so the required
+checks are the only gate. Before the first Dependabot pull request, add a branch
+ruleset on `main` that requires the lint, build and unit tests, E2E, the authorization
+catalog check, the image build and scan, the dependency audit and the Trivy
+filesystem scan, turn on
+*Allow auto-merge*, and allow GitHub Actions to approve pull requests. Without
+the required checks it would merge untested changes; delete the workflow if you
+don't want it.
+
 - **Adding a resource.** Every resource follows one pattern: five standard endpoints (`POST /`, paginated `GET /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`), response DTOs rather than raw rows, audit fields, scoped queries and an e2e spec. The [resource pattern](docs/resource-pattern.md) has the skeletons; `Users`, `AppVersions` and `DeviceTokens` are working examples.
 - **Adding background work.** Register the job, define its payload, write the handler and enqueue it. The [queue guide](src/common/queue/README.md) covers jobs, recurring schedules, idempotency and new queues.
 - **Conventions.** [`AGENTS.md`](AGENTS.md) holds the repository's rules in short form (naming, layering, errors, validation, tenant isolation, configuration); [engineering conventions](docs/engineering-conventions.md) holds the reasoning behind each one.
@@ -422,8 +436,8 @@ imports it. Contributors on [Claude Code](https://code.claude.com) can add the
 requirement-to-diff workflow (`/plugin marketplace add jaylordibe/himoa`, then
 `/plugin install himoa@jaylordibe`). `.claude/` commits this repository's own
 permission rules and four domain playbooks, covering auth, authorization,
-resources and the e2e harness. The only per-machine step is a one-time
-issue-tracker login (`/mcp` → authenticate **atlassian**). None of this is
+resources and the e2e harness. `.mcp.json` registers an Atlassian (Jira)
+MCP server; remove it if you don't use Jira. None of this is
 needed to build, run or test the API.
 
 ## Going to production
@@ -473,6 +487,11 @@ worker with `QUEUE_WORKER_ENABLED=true`.
 | Integrations | Resend or Mailgun (email), Twilio (SMS), S3 / GCS / Azure Blob, each behind an adapter with a `stub` for development (email: `smtp` to the local Mailpit inbox) |
 | API docs | `@nestjs/swagger`, generated from DTOs by the compiler plugin |
 | Testing | Jest + supertest; e2e against real infrastructure |
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md); please don't open a
+public issue.
 
 ## License
 
